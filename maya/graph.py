@@ -32,7 +32,7 @@ from maya.planning import (
     fallback_plan,
     respond_messages,
     message_text,
-    pasted_message_id,
+    user_messages,
     recent_turns,
 )
 from maya.ports import WebexPort
@@ -364,13 +364,14 @@ def must_call_tool(state: AgentState) -> bool:
     return state["rearmed"] and not used_tool_this_turn(state["messages"])
 
 
-def call_model(state: AgentState, base_model, tools_by_name: dict) -> dict:
+def call_model(state: AgentState, config: RunnableConfig, base_model, tools_by_name: dict) -> dict:
     """Step 7: ask the model for an answer (plan + last two turns), with the loadout's tools."""
 
     model = model_with_tools(base_model, tools_by_name, state["loadout"],
                              must_call_tool=must_call_tool(state))
     plan = ContextPlan(**state["plan"])  # the state stores the plan as a plain dict
-    response = model.invoke(answer_messages(state, plan))
+    caller = caller_from_config(config)
+    response = model.invoke(answer_messages(state, plan, caller.caller_id if caller else None))
     return {"messages": [response]}
 
 
@@ -427,10 +428,10 @@ def respond(state: AgentState, responder) -> dict:
     plan = ContextPlan(**state["plan"])
     current_turn = recent_turns(state["messages"], keep=1)
     chunk_ids = [chunk["chunk_id"] for chunk in state.get("evidence") or []]
-    # A pasted email this turn is a source too, citable as e.g. user_message#2.
-    pasted = [pasted_id] if (pasted_id := pasted_message_id(state["messages"])) else []
+    # The user's own messages are sources too (untrusted), citable as e.g. user_message#2.
+    said = user_messages(state["messages"])
     sources_seen = add_sources(state.get("sources_seen") or [],
-                               chunk_ids + tool_result_ids(current_turn) + pasted)
+                               chunk_ids + tool_result_ids(current_turn) + list(said))
     # Code decides which turns get a checklist, not the model.
     checklist_wanted = plan.current_intent == "onboarding_status"
 
@@ -439,7 +440,7 @@ def respond(state: AgentState, responder) -> dict:
         # The answer the user reads is the answer model's, not a rewrite of it.
         raw = {**reply_args(result["raw"]), "answer": message_text(state["messages"][-1])}
         reply = enforce_evidence(raw, sources_seen, checklist_wanted, plan.subject_employee_id,
-                                 saved_checklist=state.get("checklist"))
+                                 saved_checklist=state.get("checklist"), said=said)
     except Exception:  # no reply, or one that still breaks a rule: never fail the turn
         reply = MayaReply(answer=message_text(state["messages"][-1]))
 

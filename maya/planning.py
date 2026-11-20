@@ -391,7 +391,7 @@ def _bullets(items: list[str]) -> str:
     return "\n".join(f"  - {item}" for item in items)
 
 
-def render_plan(plan: TurnPlan) -> str:
+def render_plan(plan: TurnPlan, caller_id: str | None = None) -> str:
     """The plan as text, appended to the answer call's system prompt.
     Includes intent, facts, constraints and a corrected name; the rest isn't needed."""
 
@@ -401,8 +401,14 @@ def render_plan(plan: TurnPlan) -> str:
     if getattr(plan, "subject_name_corrected", False):
         subject = (f"The name in the message is misspelled: it means {plan.subject_name} "
                    f"({plan.subject_employee_id}). Look them up by this id.\n")
+    # Only when the turn names nobody else: an HR caller's id was used for "her checklist".
+    # Set by code from the run's settings, never from the message.
+    about_someone = getattr(plan, "subject_employee_id", None)
+    me = (f"The user is employee {caller_id}; 'I', 'me' and 'my' mean this person.\n"
+          if caller_id and not about_someone else "")
     return (
         "\n\n--- CONTEXT FOR THIS TURN ---\n"
+        f"{me}"
         f"User's current intent: {plan.current_intent}\n"
         f"{subject}"
         f"Established facts you must use:\n{_bullets(plan.relevant_facts)}\n"
@@ -434,13 +440,14 @@ def render_evidence(evidence: list[dict]) -> str:
     )
 
 
-def answer_messages(state: dict, plan: TurnPlan) -> list:
+def answer_messages(state: dict, plan: TurnPlan, caller_id: str | None = None) -> list:
     """What the answer call receives: the plan, the documents, and the last two turns.
     System prompt: ASSISTANT_PROMPT, IMPORTANT_POINTERS, plan, evidence; then the window."""
 
     evidence = state.get("evidence") or []
     system_prompt = (
-        ASSISTANT_PROMPT + IMPORTANT_POINTERS + render_plan(plan) + render_evidence(evidence)
+        ASSISTANT_PROMPT + IMPORTANT_POINTERS + render_plan(plan, caller_id)
+        + render_evidence(evidence)
     )
     recent = conversation_window(state["messages"], keep=KEEP_VERBATIM_TURNS)
     return [SystemMessage(system_prompt), *recent]
@@ -501,6 +508,14 @@ def pasted_message_id(messages: list) -> str | None:
     if not users or not has_pasted_material(message_text(users[-1])):
         return None
     return f"user_message#{len(users)}"
+
+
+def user_messages(messages: list) -> dict[str, str]:
+    """Every user message so far by citable ID ("user_message#2"), numbered like pasted_message_id.
+    What the user said is a source, though not a trusted one: it can't confirm a blocker."""
+
+    users = [message for message in messages if isinstance(message, HumanMessage)]
+    return {f"user_message#{n}": message_text(message) for n, message in enumerate(users, 1)}
 
 
 def render_tool_results(messages: list) -> str:

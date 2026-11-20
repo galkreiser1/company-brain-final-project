@@ -133,14 +133,27 @@ def earlier_citations(item: dict, saved_checklist: dict | None) -> list[dict]:
     return []
 
 
-def checked_item(item: dict, sources_seen: set[str], saved_checklist: dict | None = None) -> dict:
+def said_by_user(item: dict, said: dict[str, str]) -> list[dict]:
+    """A citation of the latest user message holding all the item's words, or none."""
+
+    words = name_words(item.get("name", ""))
+    for message_id, text in reversed(list((said or {}).items())):
+        if words and words <= name_words(text):
+            return [{"source": "user_message", "chunk_id": message_id}]
+    return []
+
+
+def checked_item(item: dict, sources_seen: set[str], saved_checklist: dict | None = None,
+                 said: dict[str, str] | None = None) -> dict:
     """The item with its fake citations dropped; unresolved if none are left.
-    An uncited item reuses the saved checklist's real citations. A blocked item needs a
-    record behind it: only live data shows it's blocked right now."""
+    An uncited item reuses the saved checklist's citations, else the user's own words.
+    A blocked item needs a record behind it: only live data shows it's blocked right now."""
 
     citations = real_citations(item.get("citations"), sources_seen)
     if not citations:
         citations = real_citations(earlier_citations(item, saved_checklist), sources_seen)
+    if not citations:
+        citations = real_citations(said_by_user(item, said), sources_seen)
     if not citations and item.get("status") != "unresolved":
         # Its claim (complete, blocked, ...) has nothing behind it.
         return {**item, "status": "unresolved", "reason": NO_EVIDENCE, "citations": []}
@@ -154,7 +167,8 @@ def checked_item(item: dict, sources_seen: set[str], saved_checklist: dict | Non
 
 def enforce_evidence(raw: dict, sources_seen: list[str], checklist_wanted: bool,
                      subject_employee_id: str | None,
-                     saved_checklist: dict | None = None) -> MayaReply:
+                     saved_checklist: dict | None = None,
+                     said: dict[str, str] | None = None) -> MayaReply:
     """The model's raw reply as a MayaReply, keeping only citations code can back up.
     Items left uncited become unresolved; the checklist is None if not wanted.
     Raises pydantic's ValidationError if the reply still breaks a rule."""
@@ -164,7 +178,7 @@ def enforce_evidence(raw: dict, sources_seen: list[str], checklist_wanted: bool,
     if not checklist_wanted or not isinstance(checklist, dict):
         checklist = None
     else:
-        items = [checked_item(item, seen, saved_checklist) for item in checklist.get("items") or []]
+        items = [checked_item(item, seen, saved_checklist, said) for item in checklist.get("items") or []]
         employee_id = subject_employee_id or checklist.get("employee_id")
         checklist = {**checklist, "employee_id": employee_id, "items": items}
 

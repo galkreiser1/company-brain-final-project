@@ -67,3 +67,19 @@ def test_an_exact_name_changes_nothing_in_the_prompt():
     plan = build_context_plan(turn_plan, EMPLOYEE_IDS)
     assert not plan.subject_name_corrected
     assert "misspelled" not in render_plan(plan)
+
+
+def test_the_prompt_says_who_the_user_is():
+    # "my licenses": without the caller's id the model guessed one (E007, E123).
+    plan = TurnPlan(current_intent="onboarding_status", needs_documents=False,
+                    needs_records=True)
+    assert "The user is employee E001" in render_plan(plan, "E001")
+    assert "The user is employee" not in render_plan(plan)  # unknown caller: no line
+
+
+def test_a_turn_about_someone_else_gets_no_caller_line():
+    # An HR caller asking about "her checklist": the caller's id would be the wrong one.
+    turn_plan = TurnPlan(current_intent="onboarding_status", needs_documents=False,
+                         needs_records=True, subject_name="Maya Cohen")
+    plan = build_context_plan(turn_plan, EMPLOYEE_IDS)
+    assert "The user is employee" not in render_plan(plan, "E004")

@@ -71,3 +71,29 @@ def test_blocked_can_borrow_last_turns_record():
     item = {"name": "Webex", "status": "blocked", "reason": "seat limit", "citations": []}
     checked = checked_item(item, SEEN, saved)
     assert checked["status"] == "blocked" and ids(checked["citations"]) == ["SUB001"]
+
+
+# 3. THE USER'S OWN WORDS ARE A SOURCE (UNTRUSTED) ----------------------------
+
+SAID = {"user_message#1": "How do I get promoted?",
+        "user_message#2": "Maya, sign the equipment responsibility form and finish BambooHR."}
+
+
+def test_an_uncited_item_cites_the_user_message_that_names_it():
+    item = {"name": "Equipment responsibility form", "status": "pending", "citations": []}
+    checked = checked_item(item, SEEN | set(SAID), None, SAID)
+    assert checked["status"] == "pending"
+    assert ids(checked["citations"]) == ["user_message#2"]
+
+
+def test_an_item_the_user_never_named_stays_unresolved():
+    item = {"name": "Laptop", "status": "pending", "citations": []}
+    checked = checked_item(item, SEEN | set(SAID), None, SAID)
+    assert checked["status"] == "unresolved" and checked["citations"] == []
+
+
+def test_the_users_words_cannot_confirm_a_blocker():
+    item = {"name": "Equipment responsibility form", "status": "blocked",
+            "reason": "waiting on IT", "citations": []}
+    checked = checked_item(item, SEEN | set(SAID), None, SAID)
+    assert checked["status"] == "unresolved"
