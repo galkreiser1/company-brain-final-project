@@ -1,8 +1,5 @@
 """Typed records for the Webex agent: what it worked out, and what it returns.
-
-As in maya/schemas.py, each rule lives in the type: a reply that breaks one
-raises an error when it's built, instead of reading fine as prose.
-"""
+Each rule lives in the type, so a bad reply raises an error when it's built."""
 
 from typing import Literal
 
@@ -12,11 +9,8 @@ from maya.schemas import CallerContext, EvidenceCitation
 
 
 class WebexRequest(BaseModel):
-    """What run_webex() is asked, e.g. Rachel (E010) asking for her own Webex seat.
-
-    Code fills every field. The caller comes from the logged-in user, and
-    wants_filing from the caller's own words (e.g. "go ahead and file it"), so the
-    model can never decide to file on its own."""
+    """What run_webex() is asked. Code fills every field.
+    wants_filing comes from the caller's own words, so the model can never decide to file."""
 
     caller: CallerContext   # who is asking, e.g. E010 (Rachel) or E004 (Sara, HR)
     employee_id: str        # who needs access, e.g. "E010"
@@ -31,9 +25,7 @@ DecisionPath = Literal["answer_only", "reuse", "approve_then_file", "refuse"]
 
 def make_request_key(employee_id: str, system_id: str) -> str:
     """The name of the Webex run for one person + one system, e.g. "webex-E010-S001".
-
-    Asking again about the same person and system gives the same key, so it lands
-    on the same saved run instead of starting a second one."""
+    The same pair always lands on the same saved run."""
     return f"webex-{employee_id}-{system_id}"
 
 

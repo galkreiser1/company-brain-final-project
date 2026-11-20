@@ -1,11 +1,5 @@
 """Which golden fields fail a turn and which only warn. (No model calls.)
-
-    .venv/bin/python -m pytest -v tests/test_maya_checks.py
-
-GOLDEN-DATASETS.json says some fields are binding (a real defect if missed) and some
-illustrative (how the reference build did it). Only the illustrative ones may become
-warnings; these tests pin that line, so a binding field can't quietly stop failing.
-"""
+Pins the line so a binding field can't quietly stop failing."""
 
 from evals.maya_checks import check_sources, check_turn, is_warning
 

@@ -1,7 +1,4 @@
-"""Settings for the Maya agent, read once from the environment.
-
-Every other module imports its settings from here, so there is one place to look.
-"""
+"""Settings for the Maya agent, read once from the environment. Every module imports them here."""
 
 import os
 from pathlib import Path
@@ -14,9 +11,8 @@ load_dotenv(find_dotenv())
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-# The NovaOps dataset (database, documents, workflows). A relative path in .env is
-# read from the repo root, so scripts work from any folder. (Joining an absolute path
-# onto REPO_ROOT just gives back the absolute path.)
+# The NovaOps dataset. A relative path in .env is read from the repo root, so scripts
+# work from any folder.
 DATA_DIR = REPO_ROOT / os.environ.get("NOVAOPS_DATA_DIR", "data/novaops")
 
 MCP_SERVER_URL = os.environ.get("MCP_SERVER_URL", "http://127.0.0.1:9877/mcp")

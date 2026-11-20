@@ -6,11 +6,7 @@ from maya.config import MODEL_ID, REGION
 
 
 def get_model(model_id: str = MODEL_ID, **kwargs) -> ChatBedrockConverse:
-    """Create a Bedrock model: MODEL_ID for every step, unless one asks for another.
-
-    Temperature 0 makes the model pick its most likely answer, so repeated runs vary
-    less.
-    """
+    """Create a Bedrock model: MODEL_ID unless a step asks for another; temperature 0."""
 
     return ChatBedrockConverse(
         model=model_id,

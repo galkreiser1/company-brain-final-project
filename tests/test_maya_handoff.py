@@ -1,11 +1,5 @@
 """Maya's Webex handoff (maya/graph.py): sent exactly once, and honestly reported.
-
-    .venv/bin/python -m pytest -v tests/test_maya_handoff.py
-
-No network and no model: the steps are called directly, with a hand-made S2 turn 10
-state and FakeWebexPort, which records every handoff it gets (it doesn't remove
-repeats, so a second send would show).
-"""
+No network or model: steps are called directly with FakeWebexPort, which keeps repeats."""
 
 import asyncio
 

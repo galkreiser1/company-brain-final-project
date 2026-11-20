@@ -1,10 +1,5 @@
-"""The graph's retrieve step (maya/graph.py), with a fake retriever.
-
-    .venv/bin/python -m pytest tests/test_maya_retrieve_step.py
-
-No network and no model: retrieve() is called directly, with a hand-made state and
-config, and the fake retriever writes down every search it's asked to run.
-"""
+"""The graph's retrieve step (maya/graph.py), with a fake retriever that records each search.
+No network and no model."""
 
 import pytest
 from langchain_core.messages import HumanMessage
@@ -48,10 +43,7 @@ class FakeRetriever:
 def make_state(needs_documents: bool = True, search_query: str = "Maya Cohen offer letter",
                intent: str = "employee_lookup") -> dict:
     """A state just after the plan step: one user message and the plan.
-
-    The default topic, employee_lookup, needs only "employment", which the offer
-    letter covers, so by default one search is enough.
-    """
+    The default topic needs only "employment", so one search is enough."""
 
     turn_plan = TurnPlan(
         current_intent=intent,
@@ -133,8 +125,7 @@ def test_topic_with_no_required_collections_still_searches():
 
 
 # THE EXTRA SEARCH ------------------------------------------------------------
-# onboarding_status needs "employment" and "policies". The first search returns
-# only the offer letter (employment), so "policies" is missing.
+# onboarding_status needs "employment" and "policies"; the first search finds only employment.
 
 def test_missing_collection_means_exactly_two_searches():
     retriever = FakeRetriever()

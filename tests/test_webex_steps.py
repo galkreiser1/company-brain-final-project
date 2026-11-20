@@ -1,9 +1,5 @@
 """The Webex agent (webex/graph.py): its code-only steps, then the whole graph.
-
-No server and no AWS: DbToolbox calls the server's functions (server/db.py)
-directly, on a fresh copy of the seed database; the retriever and the model that
-writes the answer are fakes.
-"""
+No server or AWS: DbToolbox calls server/db.py on a fresh seed DB; retriever and model are fakes."""
 
 import asyncio
 

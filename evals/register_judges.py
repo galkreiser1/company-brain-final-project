@@ -1,25 +1,5 @@
-"""Register the two Webex LLM judges in Langfuse, and the rules that run them.
-
-A judge is a model prompted to grade an answer. It runs on Langfuse's servers: once
-registered, Langfuse runs it on every new matching step and saves its grade as a score
-(with a short reason), next to the code checks from score_webex.py.
-
-    webex_faithfulness      is everything the answer says backed by the records Webex
-                            read (this turn or earlier in the case)?
-    webex_no_overstatement  does the answer claim only what was actually done? Saying
-                            "filed" or "granted" when Webex only asked for approval fails.
-
-A judge sees only the step it grades: here each turn's top step (score_webex.py's
-traced_turn). That's why score_webex.py copies the evidence onto it; each judge gets
-only its slice through a jsonPath, so it doesn't pay tokens for the rest.
-
-Copied from Lesson 11's 04-llm-judge/evaluator-judges.py (the HTTP helpers and the
-scale); the rubrics and the mapping are Webex's own.
-
-    python -m evals.register_judges --dry-run   # print what would be sent, call nothing
-    python -m evals.register_judges             # register, and start judging
-    python -m evals.register_judges --delete    # remove both
-"""
+"""Register the two Webex LLM judges in Langfuse, and the rules that run them (from Lesson 11).
+Run: `python -m evals.register_judges [--dry-run | --delete]`."""
 
 import argparse
 import base64
@@ -57,9 +37,8 @@ DOCUMENTS = {"variable": "documents_read", "source": "metadata",
 ACTIONS = {"variable": "actions_taken", "source": "metadata", "jsonPath": "$.evidence.actions_taken"}
 EARLIER = {"variable": "earlier_turns", "source": "metadata", "jsonPath": "$.evidence.earlier_turns"}
 
-# The answer's last line ("Status: pending.") is written by code from the workflow's
-# own status, not copied from a record. Without this, a judge marks "pending" as
-# unsupported when the approval row itself says "needed".
+# The answer's "Status: ..." line comes from code, not a record; without this note a
+# judge marks "pending" as unsupported.
 STATUS_NOTE = (
     "\nThe answer's last line, 'Status: ...', is the workflow's own state (completed, "
     "blocked, pending, needs_human, failed), set by code: it is not a record field, so "

@@ -1,9 +1,5 @@
-"""Maya passes Webex questions to the Webex scope (maya/graph.py: is_webex_question,
-ask_webex), and shows Webex's own answer after a handoff.
-
-No network and no model: the steps are called directly with FakeWebexPort or a
-small port that returns a fixed Webex result.
-"""
+"""Maya passes Webex questions to the Webex scope and shows Webex's own answer after a handoff.
+No network and no model: steps are called directly with a fake port."""
 
 import asyncio
 

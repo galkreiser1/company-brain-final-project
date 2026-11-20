@@ -1,8 +1,5 @@
 """The real Webex port: how Maya reaches the Webex graph (maya/ports.py describes it).
-
-Both calls run the same graph through run_webex(). They differ only in
-wants_filing: a confirmed handoff may file (after an approval), a question never does.
-"""
+Only a confirmed handoff may file (after an approval); a question never does."""
 
 from maya.schemas import PendingAccessResult, WebexHandoff, WebexQuestion
 from webex.graph import run_webex
@@ -11,9 +8,8 @@ from webex.tools import Toolbox
 
 
 def to_result(decision: AccessDecision, idempotency_key: str = "") -> PendingAccessResult:
-    """Webex's decision in Maya's terms. The main record is the access request it's
-    about (AR001 reused, AR005 filed), else the approval it asked for (AP005), else
-    the first existing record."""
+    """Webex's decision in Maya's terms. The main record is the access request, else
+    the approval it asked for, else the first existing record."""
     if decision.request_id:
         main_record = decision.request_id
     elif decision.actions_taken:

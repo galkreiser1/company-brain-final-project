@@ -1,8 +1,5 @@
 """OpenSearch and embeddings: connect, turn text into vectors, and create the index.
-
-Based on Lesson 7's homework (client.py). One client of each kind per process, so
-these are plain functions, not a class.
-"""
+Based on Lesson 7's homework (client.py)."""
 
 import json
 
@@ -23,10 +20,7 @@ bedrock = boto3.client("bedrock-runtime", region_name=REGION)
 
 def embed_text(text: str) -> list[float]:
     """Turn text into a 1024-number Titan vector, scaled to length 1.
-
-    Documents and questions must both go through this same function, or their
-    vectors can't be compared.
-    """
+    Documents and questions must both use this, or their vectors can't be compared."""
 
     response = bedrock.invoke_model(
         modelId=EMBEDDING_MODEL_ID,
@@ -38,11 +32,7 @@ def embed_text(text: str) -> list[float]:
 # THE CLIENT ------------------------------------------------------------------
 
 def resolve_endpoint() -> str:
-    """Look up the collection's URL by its name.
-
-    Recreating a collection gives it a new URL. Looking it up by name means .env
-    never needs editing after a recreate.
-    """
+    """Look up the collection's URL by name, so .env needs no edit after a recreate."""
 
     if not OPENSEARCH_COLLECTION:
         raise SystemExit("Set OPENSEARCH_COLLECTION in .env.")
@@ -61,11 +51,7 @@ def resolve_endpoint() -> str:
 
 
 def opensearch_client() -> OpenSearch:
-    """A client for the Serverless collection, signed with SigV4.
-
-    There's no username or password: each request is signed with your AWS
-    credentials and checked by IAM. "aoss" is the service name for Serverless.
-    """
+    """A client for the Serverless collection ("aoss"), SigV4-signed with your AWS credentials."""
 
     host = resolve_endpoint().removeprefix("https://").rstrip("/")
     credentials = boto3.Session(region_name=REGION).get_credentials()
@@ -85,10 +71,8 @@ def opensearch_client() -> OpenSearch:
 
 
 # THE INDEX -------------------------------------------------------------------
-#
-# The mapping says what type each field has. "keyword" fields match exactly, which
-# makes them cheap to filter on (e.g. audience = "all"). "text" fields are split into
-# words for keyword search. "date" fields allow ranges (e.g. updated after June).
+# "keyword" fields match exactly (cheap filters), "text" fields are word-searchable,
+# "date" fields allow ranges.
 
 INDEX_BODY = {
     "settings": {"index": {"knn": True}},  # knn: allow vector search on this index
@@ -115,11 +99,7 @@ INDEX_BODY = {
 
 
 def create_index(client: OpenSearch) -> bool:
-    """Create the Maya index if it doesn't exist yet. Returns True if it was created.
-
-    An existing index is kept as it is: re-running the ingest overwrites its chunks
-    instead of starting from an empty index.
-    """
+    """Create the Maya index if it doesn't exist yet. Returns True if it was created."""
 
     if client.indices.exists(index=OPENSEARCH_INDEX):
         return False

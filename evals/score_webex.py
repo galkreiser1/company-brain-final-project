@@ -1,21 +1,5 @@
 """Run the five Webex cases, score every turn, and attach the scores to its Langfuse trace.
-
-The answer key is evals/webex_cases.json; the rules are evals/case_checks.py. Each turn:
-  1. runs inside its own labelled trace (evals/tracing.py), like the other runners:
-     - a message turn goes through Maya's front door, as a user's message would;
-     - an approval turn records the approver's decision in the database, then resumes
-       the paused Webex run, as python -m webex.approve does;
-  2. is scored from what was recorded during the run: Webex's tool calls, its answer
-     and its status (no model, no Langfuse needed for that);
-  3. gets its scores attached to its trace, each with its reason as the comment.
-
-The rules run on what this script recorded, not on traces fetched back from Langfuse:
-the same calls, without waiting for Langfuse to make them readable.
-
-Needs this repo's MCP server running, on a fresh database (the cases expect the seed:
-WX-01 files a request). Stop the server, python -m server.reset_db, start it again, then:
-    .venv/bin/python -m evals.score_webex
-"""
+Needs the MCP server on a fresh DB (server.reset_db). Run: `python -m evals.score_webex`."""
 
 import asyncio
 import json
@@ -40,15 +24,13 @@ CASES_FILE = REPO_ROOT / "evals" / "webex_cases.json"
 RUNS_DIR = REPO_ROOT / "runs"  # not committed: the records hold employee data
 SEED_ACCESS_REQUESTS = 4  # AR001-AR004; more means an earlier run already wrote
 RESULT_CHARS = 1500  # how much of each tool result the judges get; they pay per token
-# Langfuse runs the two judges as soon as each turn's trace arrives. Seven turns in a
-# burst made Bedrock answer "too many requests", and Langfuse dropped those grades
-# after two retries. A pause between turns spreads the judges' calls out.
+# A pause between turns spreads out the Langfuse judges' Bedrock calls; a burst got
+# "too many requests" and dropped grades.
 SECONDS_BETWEEN_TURNS = 8
 
 
 # THE EVIDENCE FOR THE JUDGES ----------------------------------------------------------
-# Langfuse's judges (Milestone 3) read only the turn's top step, not the tool steps
-# inside it. So the evidence they grade the answer against is copied onto that step.
+# The judges read only the turn's top step, so the evidence is copied onto it.
 
 def shorten(result) -> str:
     text = json.dumps(result, default=str)
@@ -70,17 +52,8 @@ class DocumentRecorder:
 
 
 def evidence_for(tool_calls: list[dict], chunks: list, earlier: list[dict]) -> dict:
-    """What Webex read and what it did this turn, plus what earlier turns read.
-
-    - records_read: every tool result, as the evidence a claim must rest on;
-    - documents_read: the help articles and policies Webex searched (next steps like
-      "the IT Manager can reclaim unused seats" come from these);
-    - actions_taken: only the writes (approval asked, request filed), so a judge can
-      tell "requested" from "done";
-    - earlier_turns: what earlier turns read (records and documents). An answer may
-      repeat what an earlier turn found (WX-04 turn 2 runs no tools at all), and that
-      isn't invented.
-    """
+    """What Webex read and did this turn (records, documents, writes), plus what earlier turns read.
+    Earlier turns count: an answer may repeat what they found without inventing it."""
     calls = [{"tool": call["name"], "args": call["args"], "result": shorten(call["result"])}
              for call in tool_calls]
     documents = [{"chunk": chunk.chunk_id, "text": shorten(chunk.text)} for chunk in chunks]
@@ -107,9 +80,8 @@ async def send_message(graph, case: dict, turn: dict, webex: RecordingWebexPort)
 
 
 async def approve_and_resume(turn: dict, webex: RecordingWebexPort, waiting: str) -> dict:
-    """An approval turn: the approver decides `waiting` (e.g. AP005), and the paused
-    Webex run goes on. The decision is the human's, not the agent's, so it goes through
-    the unrecorded toolbox: it isn't one of Webex's own tool calls."""
+    """An approval turn: the approver decides `waiting` and the paused Webex run goes on.
+    The decision is the human's, so it goes through the unrecorded toolbox."""
     decision = turn["approve"]
     if not waiting:  # the turn before didn't pause on an approval: nothing to decide
         return {"answer": "", "status": "no paused run"}

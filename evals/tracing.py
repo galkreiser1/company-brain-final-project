@@ -1,10 +1,5 @@
 """Langfuse labels for the runners: one labelled trace per message.
-
-The graphs trace themselves (the callback in maya/graph.py records every step). What
-they can't know is the run around them: who is asking, which case and turn this is,
-and how the turn ended. The runners add that here, so a reviewer can find a turn in
-Langfuse by case and turn, and read its status first.
-"""
+The graphs trace their own steps; this adds who asked, the case and turn, and how it ended."""
 
 from contextlib import contextmanager
 from datetime import datetime
@@ -30,14 +25,7 @@ def require_langfuse() -> None:
 def traced_turn(name: str, message: str, *, conversation: str, user_id: str, tags: list[str],
                 metadata: dict):
     """One trace for one message. Use as `with traced_turn(...) as root:`.
-
-    - session_id: groups a conversation's turns into one Langfuse session; the run
-      stamp keeps each run's sessions apart.
-    - user_id, tags and metadata: filters, e.g. "every trace for E010" or "case W-I-03".
-      propagate_attributes puts them on every step recorded inside the `with`.
-    - the root span: the trace's top step, with the message as input. "Current" means
-      the graphs' steps, recorded inside it, nest under it.
-    """
+    session_id groups a conversation's turns; user_id, tags and metadata go on every step inside."""
     with propagate_attributes(
         session_id=f"{conversation}-{RUN_STAMP}",
         user_id=user_id,

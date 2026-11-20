@@ -1,9 +1,5 @@
-"""What each Webex evaluation input must show (data/EVALUATION-INPUTS.yaml, "webex").
-
-Code only, no model judges: each check is a string or count test anyone can rerun.
-The binding parts follow the spec: required facts in the answer, never "granted",
-and no duplicate writes (rows added are counted before and after each input).
-"""
+"""What each Webex evaluation input must show: required facts, never "granted", no duplicate writes.
+Code only, no model judges."""
 
 from evals.maya_checks import says_granted
 

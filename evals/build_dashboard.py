@@ -1,22 +1,5 @@
 """Add the scripted charts to the "Webex scoring" Langfuse dashboard (Milestone 4).
-
-The first chart, "turn_pass by Webex case", was built by hand in the Langfuse UI. These
-use the same fields through the API; each argument is a field of the UI's widget form:
-
-    UI form field            API argument
-    View                     view           ("scores-numeric", "scores-boolean", ...)
-    Metric (Value, Avg)      metrics        [{"measure": "value", "agg": "avg"}]
-    Filters                  filters        [{"column": "name", "operator": "any of", ...}]
-    Breakdown Dimension      dimensions     [{"field": "tags"}]
-    Chart Type               chart_type     ("PIVOT_TABLE", "LINE_TIME_SERIES", ...)
-    Name, Description        name, description
-
-The dashboards API is marked unstable, so requirements.txt pins langfuse below 5.
-Running it again adds nothing: a chart whose name is already on the dashboard is updated
-to match CHARTS instead.
-
-    .venv/bin/python -m evals.build_dashboard
-"""
+Re-running updates same-name charts instead of adding. Run: `python -m evals.build_dashboard`."""
 
 import maya.config  # noqa: F401  (loads the LANGFUSE_* keys from .env)
 from langfuse import get_client
@@ -34,10 +17,8 @@ def score_names(*names: str) -> dict:
 
 CHARTS = [
     {
-        # Code checks and judges side by side for each turn: a turn where they disagree
-        # is worth opening (WX-04 turn 2: turn_score 0.75 from status_match, judges 1.0).
-        # Per turn (the trace name), not per case: a case's turns would average away
-        # the one turn that disagrees.
+        # Code checks and judges side by side per turn (not per case, which would average
+        # away a disagreement): a turn where they disagree is worth opening.
         "name": "Checks vs judges, per turn",
         "description": "Average of each score per turn: code checks (fact_recall, turn_score) "
                        "next to the LLM judges (webex_faithfulness, webex_no_overstatement).",

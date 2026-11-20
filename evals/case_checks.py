@@ -1,26 +1,5 @@
-"""The scoring rules for one Webex turn. Plain Python: no model, no Langfuse, no network.
-
-Each turn in evals/webex_cases.json says what Webex should have done. These rules compare
-that with what it did: its tool calls (the trajectory), its answer, and its status.
-Ported from Lesson 11's 03-score-the-run/checks.py, same names and formulas.
-
-Kept from the lab:
-    tool_selection             were the tools the turn needs called?       (recall)
-    tool_argument_correctness  right tool, right arguments?
-    tool_sequence              did dependent calls happen in the right order?
-    call_efficiency            did it avoid repeating an identical call?
-    forbidden_avoided          did it avoid tools it must not use?  (a write before approval)
-    fact_recall                do the required facts appear in the answer?
-Added for Webex:
-    status_match               did Webex end in the expected status (pending, blocked, ...)?
-    never_granted              does the answer avoid claiming access was granted?
-Dropped (README says why): tool_necessity and intent_accuracy.
-
-Every check returns (score, reason), or None when the turn states nothing to check:
-no score, not a 0.0, which would say "failed" and drag every average down.
-
-    python -m evals.case_checks --selftest     # the rules on invented turns, offline
-"""
+"""The scoring rules for one Webex turn (ported from Lesson 11's checks.py). No model, no network.
+Each check returns (score, reason), or None when there is nothing to check (not a 0.0)."""
 
 from __future__ import annotations
 
@@ -31,9 +10,8 @@ from evals.maya_checks import says_granted
 
 Result = tuple[float, str] | None
 
-# Reads Webex repeats on purpose: the write gate re-reads the approval from the database
-# right before filing, so a stale copy can never open it. call_efficiency doesn't count
-# these as waste.
+# Reads Webex repeats on purpose: the write gate re-reads the approval right before
+# filing. call_efficiency doesn't count these as waste.
 REREADS_BY_DESIGN = {"list_approvals"}
 
 

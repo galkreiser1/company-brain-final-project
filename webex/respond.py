@@ -1,8 +1,5 @@
 """The respond step's parts: code builds the AccessDecision, a model writes only `answer`.
-
-Every fact, record id and next step here comes from tool results or retrieved
-chunks, so the reply can't claim something that didn't happen.
-"""
+Every fact comes from tool results or chunks, so the reply can't claim what didn't happen."""
 
 import json
 
@@ -158,12 +155,8 @@ WRITER_PROMPT = (
 
 
 async def write_answer(answer_model, request: WebexRequest, decision: AccessDecision) -> str:
-    """Ask the model for the reply text, then add the status line, e.g.
-    "Status: blocked (request AR001, ticket T001).".
-
-    The decision it reads is already final. The status line comes from code, so the
-    reply always states where the request really is (e.g. "Status: pending."), and
-    the model can't leave it out or word it differently."""
+    """Ask the model for the reply text, then add the code-written status line.
+    So the reply always states where the request really is, in fixed wording."""
     # Without the run key: it's internal, and the model kept calling the request by it.
     facts = decision.model_dump(exclude={"answer", "request_key"})
     reply = await answer_model.ainvoke([

@@ -1,9 +1,5 @@
-"""
-Put runs/novaops.db back to the seed data, then print each table's row count.
-
-Stop the server first. Run from the project root:
-  python -m server.reset_db
-"""
+"""Put runs/novaops.db back to the seed data, then print each table's row count.
+Stop the server first. Run: `python -m server.reset_db`."""
 
 import sqlite3
 

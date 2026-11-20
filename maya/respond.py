@@ -1,13 +1,5 @@
-"""The respond step's code checks: which sources are real, and which citations stay.
-
-The model proposes citations; code decides. A citation survives only if it points at
-an ID this conversation has actually seen: a chunk the retrieve step returned, or a
-record a tool returned. Pure functions: no model, no AWS.
-
-The check runs on the model's raw reply (a plain dict), BEFORE the MayaReply rules
-run. Otherwise one item that breaks a rule (say, a proposed item with no citation)
-would make the whole reply fail, and the turn would lose every citation.
-"""
+"""The respond step's code checks: a citation survives only if it points at an ID seen
+this conversation. Runs on the raw reply, so one bad item can't sink every citation."""
 
 import json
 import re
@@ -27,12 +19,7 @@ NOT_CONFIRMED = "not confirmed by a record"
 # 1. WHICH SOURCES ARE REAL ---------------------------------------------------
 
 def ids_in(value) -> list[str]:
-    """Every value of a key ending in "_id", anywhere inside a JSON value.
-
-    Gets: parsed JSON (a dict, a list, or a plain value).
-    Returns: the IDs, e.g. ["OT005", "E001"] from a task record. Nested dicts and
-    lists are searched too.
-    """
+    """Every value of a key ending in "_id", anywhere inside a JSON value (nested too)."""
 
     found = []
     if isinstance(value, dict):
@@ -48,11 +35,7 @@ def ids_in(value) -> list[str]:
 
 
 def json_values(text: str) -> list:
-    """Every JSON value in a text, even several in a row like '{...}{...}'.
-
-    A tool that returns a list of records sends each one as its own block, so the
-    text can hold several JSON objects back to back. Text that isn't JSON is skipped.
-    """
+    """Every JSON value in a text, even several in a row like '{...}{...}'; non-JSON is skipped."""
 
     decoder = json.JSONDecoder()
     values, position = [], 0
@@ -89,13 +72,7 @@ def add_sources(seen: list[str], new: list[str]) -> list[str]:
 
 def cleaned_citation(citation: dict, sources_seen: set[str]) -> dict | None:
     """The citation in its proper shape, or None if it points at nothing seen.
-
-    The model gets the shape wrong in two ways, and both are fixed here:
-      - a chunk split into source + number: chunk_id "2" -> "policies/x.md#2";
-      - an ID in the wrong field: chunk_id "OT005" is really a record_id, and a
-        source "policies/x.md#2" is really a chunk_id.
-    Fixing the shape is safe: the ID must still be in sources_seen to survive.
-    """
+    Fixes split chunk ids and IDs in the wrong field; safe: the ID must still be in sources_seen."""
 
     source = citation.get("source") or ""
     for raw_id in (citation.get("chunk_id"), citation.get("record_id"), source):
@@ -119,11 +96,7 @@ def real_citations(citations: list[dict], sources_seen: set[str]) -> list[dict]:
 
 
 def cited_in_answer(answer: str, sources_seen: set[str]) -> list[dict]:
-    """Citations for the [chunk_id]s the answer itself writes, like [policies/x.md#2].
-
-    The answer model was asked to cite in square brackets, so those are claims it
-    already tied to a chunk. Only chunk_ids this conversation has seen count.
-    """
+    """Citations for the [chunk_id]s the answer itself writes, if this conversation saw them."""
 
     found = re.findall(r"\[([^\[\]\s]+#\d+)\]", answer)
     return [
@@ -145,9 +118,7 @@ def name_words(name: str) -> set[str]:
 
 
 def same_item(name: str, other: str) -> bool:
-    """True if two checklist item names are the same item, worded a little differently:
-    one's words all appear in the other's ("Equipment responsibility form" and "Sign
-    the equipment responsibility form")."""
+    """True if two checklist item names are the same item: one's words all appear in the other's."""
 
     words, other_words = name_words(name), name_words(other)
     return bool(words and other_words) and (words <= other_words or other_words <= words)
@@ -164,14 +135,8 @@ def earlier_citations(item: dict, saved_checklist: dict | None) -> list[dict]:
 
 def checked_item(item: dict, sources_seen: set[str], saved_checklist: dict | None = None) -> dict:
     """The item with its fake citations dropped; unresolved if none are left.
-
-    - An item that comes back with no real citation keeps the ones the same item had
-      in the saved checklist, if those are still real. (Maya's own session: the
-      equipment form, cited to the email pasted in turn 2, came back uncited in
-      turn 3 when the model rewrote the checklist, and was marked unresolved.)
-    - A blocked item with no record behind it becomes unresolved: a document can say
-      what someone needs, but only the live data shows it's blocked right now.
-    """
+    An uncited item reuses the saved checklist's real citations. A blocked item needs a
+    record behind it: only live data shows it's blocked right now."""
 
     citations = real_citations(item.get("citations"), sources_seen)
     if not citations:
@@ -190,24 +155,9 @@ def checked_item(item: dict, sources_seen: set[str], saved_checklist: dict | Non
 def enforce_evidence(raw: dict, sources_seen: list[str], checklist_wanted: bool,
                      subject_employee_id: str | None,
                      saved_checklist: dict | None = None) -> MayaReply:
-    """The model's raw reply, keeping only citations code can back up, as a MayaReply.
-
-    Gets: the responder's raw reply (a dict), every ID seen so far, whether this turn
-    wants a checklist (code decides that from the topic, not the model), and the
-    turn's subject (the checklist's employee_id: code knows it, the model may not),
-    and the checklist saved by an earlier turn, if any.
-    Returns: a MayaReply where
-      - citations not in sources_seen are dropped, from the answer and every item;
-      - an item left with none keeps the same item's citations from the saved
-        checklist, if they are real;
-      - a blocked item no record backs becomes unresolved ("not confirmed by a record");
-      - the answer's own [chunk_id]s are added to its citations;
-      - an item left with no citation becomes unresolved, with reason "no supporting
-        evidence found" (an item that was already unresolved keeps its reason);
-      - the checklist is None if none was wanted.
-    Raises: pydantic's ValidationError if the reply still breaks a rule (the caller
-    then falls back to the plain answer).
-    """
+    """The model's raw reply as a MayaReply, keeping only citations code can back up.
+    Items left uncited become unresolved; the checklist is None if not wanted.
+    Raises pydantic's ValidationError if the reply still breaks a rule."""
 
     seen = set(sources_seen)
     checklist = raw.get("checklist")

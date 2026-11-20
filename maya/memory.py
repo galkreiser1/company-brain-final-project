@@ -1,17 +1,5 @@
-"""The memory: short structured notes that stand in for old messages.
-
-The planner reads the whole conversation on every turn, so its input keeps growing.
-"Distillation" fixes that: once enough new messages pile up, a distiller model call
-turns them into short notes (the memory). No message is ever deleted; the memory only
-changes what the planner is sent.
-
-Ordered by the graph step that uses each piece:
-  check  - DISTIL_AFTER_* and needs_distillation: is it time to distil?
-  distil - ConversationMemory, DISTIL_PROMPT, render_memory, distiller_messages and
-           memory_is_safe: build the new memory, then check it before trusting it.
-  plan   - PLANNER_PROMPT and planner_messages: the planner reads the memory plus only
-           the newer messages.
-"""
+"""The memory: short structured notes that stand in for old messages, so the planner's input
+stays small. No message is ever deleted; the memory only changes what the planner is sent."""
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
@@ -44,9 +32,7 @@ def needs_distillation(state: dict) -> bool:
 
 
 # DISTIL: BUILD THE MEMORY, AND CHECK IT -------------------------------------
-#
-# The distiller must answer with a ConversationMemory (structured output). The field
-# descriptions and DISTIL_PROMPT are read by the model, so they're kept word for word.
+# The model reads ConversationMemory's docstring, field descriptions and DISTIL_PROMPT.
 
 class ConversationMemory(BaseModel):
     """The memory: short notes that stand in for old messages.
@@ -96,10 +82,7 @@ DISTIL_PROMPT = (
 
 
 def render_memory(memory: dict) -> str:
-    """The memory as readable text, one labelled section per field.
-
-    Used by both the distiller (step 2) and the planner (step 3).
-    """
+    """The memory as readable text, one labelled section per field (for distiller and planner)."""
 
     if not memory:
         return "(nothing distilled yet)"
@@ -115,11 +98,7 @@ def render_memory(memory: dict) -> str:
 
 
 def distiller_messages(state: dict) -> list:
-    """What the distiller receives: the old memory, plus every message since it.
-
-    "Every message since it" includes the user's newest message, because distillation
-    runs at the start of a turn, after that message arrives.
-    """
+    """What the distiller receives: the old memory, plus every message since it (newest too)."""
 
     covered = state.get("distilled_upto", 0)
     fresh = state["messages"][covered:]
@@ -134,12 +113,7 @@ def distiller_messages(state: dict) -> list:
 
 def memory_is_safe(old: dict, new: ConversationMemory) -> bool:
     """Check a new memory before using it. Returns False to reject it.
-
-    Rejects it if:
-      - it's empty (no facts, no decisions, no open items), or
-      - it has fewer active constraints than the old memory (a sign it dropped one).
-    A rejected memory loses nothing: the old memory and all raw messages stay.
-    """
+    Rejects an empty memory, or one with fewer active constraints than the old one."""
 
     if not (new.important_facts or new.decisions or new.unresolved_items):
         return False
@@ -156,9 +130,7 @@ PLANNER_PROMPT = (
       "The memory's topic is the session's history, not this turn.\n"
     + "- Checklists, seat counts, tickets and inventory in memory are a SNAPSHOT; if the "
       "user asks what the state is NOW, needs_records is True."
-    # Maya's own session, turn 2: a pasted email thread and "what here is mine to do?".
-    # The planner asked for records, so the retry forced a pointless get_employee call
-    # on a turn the golden data says needs no tools.
+    # A pasted thread needs no records; otherwise the retry forced a pointless tool call.
     + "\n- If the user's NEWEST message itself contains a pasted email or thread and "
       "asks about what it says (e.g. 'what here is mine to do?'), the answer is in the "
       "pasted text: needs_records and needs_documents are False. This applies only to "
@@ -170,11 +142,7 @@ PLANNER_PROMPT = (
 
 
 def planner_messages(state: dict) -> list:
-    """What the planner receives: the memory, the messages after it, and the newest one.
-
-    Before the memory existed, the planner got the whole conversation as text. Here
-    its input stays small however long the conversation gets.
-    """
+    """What the planner receives: the memory, the messages after it, and the newest one."""
 
     covered = state.get("distilled_upto", 0)
     fresh = state["messages"][covered:-1]  # after the memory, minus the newest message

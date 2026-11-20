@@ -1,16 +1,5 @@
 """Maya's permission rules: a document about one employee is for HR and that employee;
-the manager playbook is for managers only; everything else is for everyone.
-
-    .venv/bin/python -m pytest                    # the fast tests: no network, no model
-    .venv/bin/python -m pytest -m integration     # the real index and Bedrock
-
-Callers:
-  Sara   - E004, HR and a manager: may see every employee's file and the playbook.
-  Maya   - E001, regular: may see her own file, never the playbook.
-  Rachel - E009, regular, unrelated to Maya: must never see Maya's file.
-  Yael   - E018, regular but a manager (Maya reports to her): may see the playbook.
-  HR_NOT_MANAGER - an HR caller nobody reports to: every file, but not the playbook.
-"""
+the manager playbook is for managers only; everything else is for everyone."""
 
 import pytest
 
@@ -186,8 +175,7 @@ def test_ingest_onboarding_policy_is_for_everyone():
 
 
 # 3. A FAKE RETRIEVER ---------------------------------------------------------
-# Stands in for OpenSearchRetriever (it fits the EvidenceRetriever Protocol), and
-# writes down every search it's asked to run.
+# Stands in for OpenSearchRetriever and writes down every search it's asked to run.
 
 MAYA_CHUNK = Evidence(
     doc_id="employment/maya_cohen_offer_letter.md",
@@ -251,11 +239,7 @@ def retriever():
 
 @pytest.fixture(scope="module")
 def maya_doc_ids():
-    """The documents about Maya (subject E001), taken from the ingest's own records.
-
-    Evidence doesn't carry subject_employee_id, so a chunk is recognised as Maya's
-    by its doc_id.
-    """
+    """The documents about Maya (subject E001), from the ingest's own records, by doc_id."""
 
     records, _ = read_records(DATA_DIR)
     return {r["doc_id"] for r in records if r["subject_employee_id"] == "E001"}

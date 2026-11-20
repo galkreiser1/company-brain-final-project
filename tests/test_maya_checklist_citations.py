@@ -1,12 +1,5 @@
-"""Two citation rules for checklist items. (No model calls.)
-
-    .venv/bin/python -m pytest -v tests/test_maya_checklist_citations.py
-
-1. An item that loses its citation when the model rewrites the checklist keeps the
-   one the same item had last turn (if it's still real).
-2. "Blocked" is a claim about the live state, so it needs a database record behind
-   it; with only documents, the item becomes unresolved and says why.
-"""
+"""Two citation rules for checklist items: a rewritten item keeps its last real citation,
+and "blocked" needs a database record behind it. (No model calls.)"""
 
 from maya.respond import NOT_CONFIRMED, checked_item, same_item
 

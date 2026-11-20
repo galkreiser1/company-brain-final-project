@@ -1,9 +1,5 @@
-"""How the Webex agent calls the MCP server's tools.
-
-The steps call `toolbox.call(name, **args)` and get plain Python values back, so
-they don't deal with MCP's message format. Tests pass a toolbox that calls the
-server's functions directly instead (no server running).
-"""
+"""How the Webex agent calls the MCP server's tools: `toolbox.call(name, **args)` -> Python values.
+Tests pass a toolbox that calls the server's functions directly."""
 
 from typing import Protocol
 

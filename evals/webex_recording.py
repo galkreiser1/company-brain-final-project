@@ -1,10 +1,5 @@
 """The real Webex port, wrapped so a runner can see what happened on each turn.
-
-The wrappers have the same methods as what they wrap, so the graphs can't tell the
-difference. They record:
-  - each handoff Maya sent and each question Maya passed on (RecordingWebexPort);
-  - each tool Webex called, with its arguments (RecordingToolbox).
-"""
+Records Maya's handoffs/questions (RecordingWebexPort) and Webex's tool calls (RecordingToolbox)."""
 
 from contextlib import asynccontextmanager
 

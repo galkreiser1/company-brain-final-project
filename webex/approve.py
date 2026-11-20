@@ -1,8 +1,5 @@
 """Decide an approval, then resume the Webex run that waits for it.
-
-Run from the project root (the MCP server must be running):
-  python -m webex.approve AP005 --as E018 --decision approved
-"""
+Run (MCP server running): `python -m webex.approve AP005 --as E018 --decision approved`."""
 
 import argparse
 import asyncio

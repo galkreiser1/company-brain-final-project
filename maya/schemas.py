@@ -8,10 +8,7 @@ from pydantic import BaseModel, computed_field, model_validator
 
 class CallerContext(BaseModel):
     """Who is asking. Set by code from the logged-in user, never from model output.
-
-    The access rules trust these two fields, so a model must never be able to
-    choose them (otherwise a prompt could say "I'm HR" and read anyone's file).
-    """
+    The access rules trust these fields, so a prompt saying "I'm HR" can't change them."""
 
     caller_id: str   # the employee id, e.g. "E001"
     user_group: str  # e.g. "UG_REGULAR", "UG_HR", "UG_IT"
@@ -33,8 +30,7 @@ class Evidence(BaseModel):
 
 
 # THE REPLY'S PARTS -------------------------------------------------------------
-# Each rule lives in the type, so a bad reply raises an error when it's built,
-# instead of reading fine as prose.
+# Each rule lives in the type, so a bad reply raises an error when it's built.
 
 class EvidenceCitation(BaseModel):
     """Where one claim came from: a document chunk, or a database record."""
@@ -116,8 +112,7 @@ class MayaReply(BaseModel):
 
 
 # THE WEBEX HANDOFF -------------------------------------------------------------
-# Maya has no write tool. On a confirmed Webex request, code sends one WebexHandoff
-# to the separate Webex approval workflow (maya/ports.py), which answers "pending".
+# Maya has no write tool: on a confirmed Webex request, code sends one WebexHandoff.
 
 class WebexHandoff(BaseModel):
     """A blocked licence passed on to a person to sort out, e.g. Webex for E001."""
@@ -131,15 +126,8 @@ class WebexHandoff(BaseModel):
 
 
 def make_idempotency_key(thread_id: str, employee_id: str, software: str) -> str:
-    """A short key that's always the same for the same request.
-
-    Gets: the conversation, the employee and the software.
-    Returns: the first 16 hex characters of a sha256 of the three, joined.
-
-    "Idempotent" means doing it twice has the same effect as once: if the same
-    handoff is sent again (a retry, or the user asking twice), its key matches
-    the first one, so the receiver can spot the repeat and ignore it.
-    """
+    """A short key (16 hex chars of sha256) that's always the same for the same request.
+    Lets the receiver spot a repeated handoff (retry or asking twice) and ignore it."""
 
     joined = "|".join([thread_id, employee_id, software])
     return hashlib.sha256(joined.encode("utf-8")).hexdigest()[:16]
@@ -156,11 +144,7 @@ class WebexQuestion(BaseModel):
 
 
 class PendingAccessResult(BaseModel):
-    """What the Webex workflow answers, to a handoff or a question.
-
-    The name is from Milestone 3, when every answer was "pending". Now Webex reports
-    where it really got to, e.g. "blocked" when it reused Rachel's AR001.
-    """
+    """What the Webex workflow answers, to a handoff or a question (e.g. status "blocked")."""
 
     workflow: Literal["webex_access"]
     # Webex's AccessDecision status. There is no "granted": Webex never grants access.

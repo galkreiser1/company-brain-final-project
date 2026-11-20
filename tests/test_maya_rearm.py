@@ -1,12 +1,4 @@
-"""The retry after a missed lookup (rearm) must call a tool. (No model calls.)
-
-    .venv/bin/python -m pytest -v tests/test_maya_rearm.py
-
-When the plan needs records and the model answers without calling a tool, rearm
-deletes that answer and the model tries again. On that retry the model is bound with
-tool_choice "any", so it can't answer from documents or an earlier message alone.
-Once a tool has run, it may answer.
-"""
+"""The retry after a missed lookup (rearm) must call a tool, until one has run. (No model calls.)"""
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 

@@ -1,7 +1,4 @@
-"""The final search order blends the vector search and the reranker. (No model calls.)
-
-    .venv/bin/python -m pytest -v tests/test_maya_blend.py
-"""
+"""The final search order blends the vector search and the reranker. (No model calls.)"""
 
 from maya.retrieval import blend
 
@@ -18,9 +15,8 @@ def test_both_stages_agree():
 
 
 def test_the_vector_searchs_first_survives_a_low_rerank():
-    # The promotion case: "a" is 1st by vector search but the reranker scores it
-    # below "d". Alone, the reranker would put "a" 2nd; blended, a = (0.4 + 1.0) / 2
-    # = 0.70 beats d = (0.95 + 0.25) / 2 = 0.60.
+    # "a" is 1st by vector but the reranker scores it below "d"; blended,
+    # a = (0.4 + 1.0) / 2 = 0.70 beats d = (0.95 + 0.25) / 2 = 0.60.
     assert order({0: 0.4, 1: 0.2, 2: 0.3, 3: 0.95}) == ["a", "d", "b", "c"]
 
 

@@ -1,12 +1,4 @@
-"""A pasted email can be cited, for that turn only. (No model calls.)
-
-    .venv/bin/python -m pytest -v tests/test_maya_pasted_message.py
-
-Maya's own session, turn 2: the user pastes an email thread and asks what is theirs
-to do. The answer comes from the thread, not from any document or record, so the
-thread itself is the source. An ordinary question gets no citable ID, so it can never
-back up a claim.
-"""
+"""A pasted email can be cited, for that turn only; an ordinary question never. (No model calls.)"""
 
 from langchain_core.messages import AIMessage, HumanMessage
 

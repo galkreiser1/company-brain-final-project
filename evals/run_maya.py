@@ -1,31 +1,5 @@
 """The Maya runner: send every Maya evaluation item through the agent and check each turn.
-
-The five Maya items of data/EVALUATION-INPUTS.yaml (20 turns, one trace each):
-  - three quick questions, each its own one-turn conversation:
-      personal laptop (M-I-01), MFA reset (M-I-02), Maya's equipment (M-I-03);
-  - Maya's own session (M-S-02, golden S9): 5 turns, Maya Cohen asking for herself;
-  - the onboarding session (M-S-01, golden S2): 12 turns, HR onboarding Maya Cohen.
-    Its turn 10 files a Webex request, so it runs last and is then replayed once
-    more: the replay must send nothing new.
-
-The messages and callers come from data/EVALUATION-INPUTS.yaml, the graded inputs.
-What each turn is expected to do comes from data/GOLDEN-DATASETS.json (ITEMS below
-pairs them); the checks live in evals/maya_checks.py.
-
-Needs this repo's MCP server running (python -m server.server). Webex questions and
-the turn 10 handoff go through the real Webex workflow (webex/), which reads and writes
-runs/novaops.db. Run from the repo root:
-    .venv/bin/python -m evals.run_maya                      # every item
-    .venv/bin/python -m evals.run_maya --only onboarding    # one group: quick, own, onboarding
-    .venv/bin/python -m evals.run_maya --only onboarding --turns 3   # a quick run
-
-Each session's turns run on one thread_id, so they form one conversation. Outputs:
-  - the terminal: a short summary per turn (tools called, checks, cost);
-  - runs/maya.log: everything in full, including exactly what each model call
-    received. Rewritten on every run;
-  - runs/maya_<YYYYmmdd-HHMMSS>.json: the run's record;
-  - one Langfuse trace per turn, tagged with the item's id.
-"""
+Needs the MCP server. Run from the repo root: `python -m evals.run_maya [--only G] [--turns N]`."""
 
 import argparse
 import asyncio
@@ -63,9 +37,8 @@ RUNS_DIR = REPO_ROOT / "runs"  # not committed: the records hold employee data
 ONBOARDING = "M-S-01"  # the onboarding session: the only one with a tangent and a handoff
 HANDOFF_TURN = 10  # its turn that files the Webex request; replayed at the end
 
-# Each Maya item: its id in EVALUATION-INPUTS.yaml, the golden entry with its
-# expectations, a plain name, and the --only group it belongs to. In run order: the
-# onboarding session writes to the database (turn 10), so it goes last.
+# Each Maya item: its input id, golden entry, plain name and --only group. The onboarding
+# session writes to the database (turn 10), so it runs last.
 ITEMS = [
     ("M-I-01", "SIMPLE_001", "quick question: personal laptop", "quick"),
     ("M-I-02", "SIMPLE_002", "quick question: MFA reset", "quick"),
@@ -116,11 +89,7 @@ def same_text(a: str, b: str) -> bool:
 
 def quick_question_turn(case: dict) -> dict:
     """A golden single-turn case in the shape of a session turn, so the same checks run.
-
-    should_use_tools is True for all three: each needs documents (its expected_sources),
-    and the retrieve step's search counts as a lookup. (The case's requires_tool_call
-    means a database tool, which only Maya's equipment question needs.)
-    """
+    should_use_tools is True for all: the retrieve step's search counts as a lookup."""
 
     return {"n": 1, "user": case["input"], "should_use_tools": True,
             "expected_sources": case["expected_sources"]}
@@ -163,12 +132,7 @@ def load_items(groups: list[str]) -> list[dict]:
 # RECORDING EVERY MODEL CALL --------------------------------------------------
 
 class ModelCallRecorder(BaseCallbackHandler):
-    """Records every model call: which step made it, what it received, its reply, its cost.
-
-    A callback is a hook LangChain runs around each model call. Passed in the graph's
-    config, it reaches every model call inside the graph, so the agent itself needs no
-    logging code.
-    """
+    """LangChain callback that records every model call: step, input, reply and cost."""
 
     run_inline = True  # record calls in the order they happen
 
@@ -204,10 +168,7 @@ class ModelCallRecorder(BaseCallbackHandler):
 # RECORDING EVERY SEARCH ------------------------------------------------------
 
 class RecordingRetriever:
-    """Wraps the real retriever and records each search's collections filter.
-
-    It has the same search() method, so the graph can't tell the difference.
-    """
+    """Wraps the real retriever and records each search's collections filter."""
 
     def __init__(self, retriever):
         self.retriever = retriever
@@ -274,9 +235,8 @@ async def run_turn(graph, config: dict, recorder: ModelCallRecorder, turn: dict,
     answer = message_text(messages[-1])
     handoffs = turn_handoffs(webex, first_handoff, result)
     asked_webex = len(webex.questions) > first_question
-    # Tools the Webex workflow called for this turn. On a Webex question they count as
-    # the turn's lookups (turn 4's list_employee_tickets: Webex answers it now). On a
-    # handoff they don't: Maya only passes the request on (turn 10 needs no lookup).
+    # Webex's tool calls count as the turn's lookups on a Webex question, but not on a
+    # handoff (Maya only passes the request on).
     webex_tool_calls = webex.tool_calls[first_webex_tool:]
     checked_calls = tool_calls + (webex_tool_calls if asked_webex else [])
     evidence = result.get("evidence") or []
@@ -358,11 +318,7 @@ async def run_traced_turn(graph, config: dict, recorder: ModelCallRecorder, numb
 async def run_turn_safely(graph, config: dict, recorder: ModelCallRecorder, turn: dict,
                           retriever: RecordingRetriever, webex: RecordingWebexPort,
                           item: dict) -> dict:
-    """run_turn, but a crash becomes a failed turn instead of ending the run.
-
-    A crash on turn 6 (say, GraphRecursionError) must not hide turns 7-12. The next
-    turn runs on the same thread, from whatever state the checkpointer last saved.
-    """
+    """run_turn, but a crash becomes a failed turn instead of ending the run."""
 
     first_call = len(recorder.calls)
     try:
@@ -391,10 +347,7 @@ def describe_error_turn(number: int, outcome: dict) -> str:
 # FORMATTING ------------------------------------------------------------------
 
 def one_line(text: str, limit: int, count_dropped: bool = True) -> str:
-    """The text on one line, cut to `limit` characters.
-
-    With count_dropped, the cut says how much was dropped, like "… (+53 chars)".
-    """
+    """The text on one line, cut to `limit` characters (count_dropped says how many)."""
 
     text = " ".join(text.split())
     if len(text) <= limit:
@@ -426,11 +379,7 @@ def count_warnings(records: list[dict]) -> int:
 
 
 def was_rearmed(call: dict, calls: list) -> bool:
-    """True for an answer that rearm deleted: written without tools, but not the last
-    answer call (respond runs after the last one, so it isn't the last call overall).
-
-    Only rearm makes the graph call the model again after a plain answer.
-    """
+    """True for an answer that rearm deleted: written without tools, not the last answer call."""
 
     answer_calls = [c for c in calls if c["step"] == "model"]
     return (call["step"] == "model" and call["reply"] is not None
@@ -486,11 +435,7 @@ def reply_citation_ids(reply: dict) -> set[str]:
 
 
 def describe_evidence(evidence: list[dict], reply: dict) -> str:
-    """The retrieved chunks on one line, with how many the reply cites.
-
-    Like "3 chunks, 1 cited: policies/x.md#2 (0.9) CITED, ...". The number is the
-    reranker's score. Citations come from the checked MayaReply, so only real ones count.
-    """
+    """The retrieved chunks on one line, with reranker scores and which the reply cites."""
 
     if not evidence:
         return "(none)"
@@ -809,12 +754,7 @@ def parse_args() -> argparse.Namespace:
 
 async def replay_handoff_turn(graph, config: dict, turn: dict, webex: RecordingWebexPort,
                               handoffs_before: int) -> bool:
-    """Send the handoff turn's message once more, on the same thread. Returns passed.
-
-    The checkpointer already holds the first send's key, so nothing new may reach the
-    workflow: this session must still have sent exactly one handoff, and the reply says
-    pending.
-    """
+    """Resend the handoff turn's message on the same thread; passes if nothing new is sent."""
 
     try:
         result = await graph.ainvoke({"messages": [HumanMessage(turn["user"])]}, config=config)

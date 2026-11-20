@@ -1,9 +1,5 @@
 """Interfaces to outside systems: the Webex workflow (webex/).
-
-A "port" is the one method the graph calls to reach an outside system. The graph
-depends on the port, not on the system, so the real workflow can be plugged in
-later and tests can pass a fake.
-"""
+The graph depends on the port, not the system, so tests can pass a fake."""
 
 from typing import Protocol
 
@@ -24,10 +20,7 @@ class WebexPort(Protocol):
 
 class FakeWebexPort:
     """A stand-in for the workflow: records every handoff and answers "pending".
-
-    It doesn't deduplicate (the graph must do that), so a test can count exactly how
-    many handoffs were sent.
-    """
+    It doesn't deduplicate (the graph must), so a test can count every handoff sent."""
 
     def __init__(self):
         self.calls: list[WebexHandoff] = []

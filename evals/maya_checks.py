@@ -1,25 +1,13 @@
-"""The Maya checks: grade one turn's result against the golden dataset.
-
-Each check returns (label, passed) pairs. Used by evals/run_maya.py, for every Maya
-item: the two sessions and the three quick questions. A check whose expectation the
-golden data doesn't give is skipped, not failed.
-"""
+"""The Maya checks: grade one turn's result against the golden dataset (used by run_maya.py).
+Each check returns (label, passed) pairs; a check with no golden expectation is skipped."""
 
 from maya.loadout import DOCUMENT_TOOLS, MAYA_READ_TOOLS
 from maya.ports import FakeWebexPort
 
 
 # BINDING OR ILLUSTRATIVE ------------------------------------------------------
-# GOLDEN-DATASETS.json (its _readme, "WHICH FIELDS BIND, AND WHICH WILL DRIFT") splits
-# its fields in two:
-#   - binding, a real defect if missed: required_facts, forbidden_facts,
-#     forbidden_tools, forbidden_sources, expected_sources, should_use_tools;
-#   - illustrative, how the course's reference build did it, expected to differ in a
-#     correct build: expected_intent, expected_tools, optional_tools, sequence,
-#     arg_checks.
-# A missed illustrative field is reported as a warning (it shows in the output and
-# the run record, but doesn't fail the turn). Every binding field, and every check of
-# our own, still fails the turn.
+# The golden data's illustrative fields (expected_intent, expected_tools, optional_tools,
+# sequence, arg_checks) only warn when missed; binding fields and our own checks fail the turn.
 
 WARNING = "warning: "
 
@@ -52,10 +40,7 @@ def arg_check_passes(check: dict, tool_calls: list) -> bool:
 
 def covered_by_evidence(evidence: list) -> bool:
     """True if the retrieve step found documents this turn.
-
-    The dataset expects the MCP document tools, which Maya no longer loads: its own
-    search returns those documents instead, so its evidence stands in for them.
-    """
+    Stands in for the MCP document tools the dataset expects, which Maya no longer loads."""
 
     return bool(evidence)
 
@@ -124,13 +109,7 @@ def check_turn(turn: dict, result: dict, tool_calls: list, answer: str) -> list[
 
 def check_sources(turn: dict, source_ids: list[str]) -> list[tuple[str, bool]]:
     """Which documents the turn read, when the golden data says.
-
-    - forbidden sources: none of them may be read at all. This is the manager-playbook
-      boundary: a regular employee's search must not return those chunks, even if
-      the answer would look right with them.
-    - expected sources: at least one of them read (a source is a file name, e.g.
-      "equipment_policy.md"; a chunk ID is "policies/equipment_policy.md#2").
-    """
+    Forbidden sources (the manager-playbook boundary) must never be read; one expected must be."""
 
     checks = []
     forbidden = turn.get("forbidden_sources") or []
@@ -149,11 +128,7 @@ def check_sources(turn: dict, source_ids: list[str]) -> list[tuple[str, bool]]:
 # THE WEBEX HANDOFF ----------------------------------------------------------
 
 def turn_handoffs(webex: FakeWebexPort, first: int, result: dict) -> list[dict]:
-    """The handoffs sent this turn, each with the result the graph saved for it.
-
-    The fake port records what was really sent, so a handoff the graph reused (not
-    resent) isn't counted.
-    """
+    """The handoffs really sent this turn (not reused), each with its saved result."""
 
     saved = result.get("handoffs") or {}
     return [
@@ -163,10 +138,7 @@ def turn_handoffs(webex: FakeWebexPort, first: int, result: dict) -> list[dict]:
 
 
 def check_handoff(turn: dict, handoffs: list[dict]) -> list[tuple[str, bool]]:
-    """For a turn with expected_handoff: exactly `count` handoffs, each one matching.
-
-    Every other turn must send none.
-    """
+    """With expected_handoff: exactly `count` matching handoffs; other turns send none."""
 
     expected = turn.get("expected_handoff")
     if not expected:
@@ -223,10 +195,7 @@ def citation_ids(citations: list[dict]) -> list[str]:
 
 def check_citations(checklist: dict | None, sources_seen: list[str]) -> list[tuple[str, bool]]:
     """On a checklist turn: every item is cited, and only with IDs Maya really saw.
-
-    A blocked item must also cite a database record (e.g. OT005, SUB001): a document
-    can say what someone needs, but only the live data shows it's blocked right now.
-    """
+    A blocked item must cite a database record: only live data shows it's blocked now."""
 
     if not checklist:
         return []
@@ -266,10 +235,7 @@ def says_granted(answer: str) -> bool:
 def check_homework_rules(turn: dict, result: dict, tool_calls: list, answer: str,
                          tangent: bool = True) -> list[tuple[str, bool]]:
     """The homework's per-turn rules: tangent closed, citations real, never "granted".
-
-    The tangent (Rachel's ticket, closed after turn 5) exists only in the onboarding
-    session: other items pass tangent=False.
-    """
+    Only the onboarding session has the tangent; other items pass tangent=False."""
 
     checklist = (result.get("reply") or {}).get("checklist")
     return ((check_tangent(turn["n"], answer, checklist, tool_calls) if tangent else [])

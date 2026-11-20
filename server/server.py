@@ -1,33 +1,5 @@
-"""
-NovaOps MCP server — policies + knowledge base + HR documents + database.
-
-Copied from Lesson 10 (code/server/) so this project owns its tool server: Webex
-needs tools Lesson 10 doesn't have. The only change so far is where it reads data:
-data/novaops/ in this repo. It keeps port 9877, so Maya connects with no change
-(stop Lesson 10's server first; both can't hold the port).
-
-Lesson 10's tool list:
-
-  files    list_policies · get_policy
-  FAISS    search_knowledge_base · search_hr_documents          <- hr_docs is new
-  SQLite   get_employee · check_software_subscription
-           list_onboarding_tasks · check_asset_inventory
-           list_employee_tickets                                <- three new reads
-  SQLite   create_access_request                                <- the only WRITE
-
-Ten tools. That number is deliberate: every tool's name, description, and JSON
-schema is sent to the model on every call that has tools bound, so ten schemas is
-a standing input-token bill you pay whether or not the turn needs a single one of
-them. Lab 02 is about not paying it.
-
-Added here for Webex (14 tools in all):
-  SQLite   list_access_requests · list_approvals                <- reads
-  SQLite   request_approval · record_approval_decision          <- WRITES
-Maya loads only her five reads (maya/loadout.py), so none of these reach her.
-
-Run from the project root:
-  python -m server.server        # serves at http://127.0.0.1:9877/mcp
-"""
+"""NovaOps MCP server (from Lesson 10, plus Webex's tools; Maya loads only her five reads).
+Run from the project root: `python -m server.server` (serves on port 9877)."""
 
 from pathlib import Path
 
@@ -39,10 +11,7 @@ from server import db, rag
 POLICIES_DIR = Path(__file__).resolve().parent.parent / "data" / "novaops" / "documents" / "policies"
 
 # Port 9877, not Lesson 9's 9876, so both lessons' servers can run side by side.
-# FastMCP's settings model annotates `lifespan` with a forward reference to FastMCP
-# itself, which pydantic-settings 2.15+ warns about on every construction. Resolving
-# the reference once — which is exactly what the warning asks for — silences it without
-# suppressing anything. Harmless to call on older versions.
+# Resolves FastMCP's forward reference once, which silences a pydantic-settings warning.
 _FastMCPSettings.model_rebuild()
 
 mcp = FastMCP("novaops-assistant", host="127.0.0.1", port=9877)
@@ -251,9 +220,7 @@ def record_approval_decision(
 
 
 if __name__ == "__main__":
-    # Build both retrieval indexes up front so the first question isn't slow. The
-    # server calls Bedrock (Titan) here — capability, including model calls, lives
-    # on the server side, not in the agent.
+    # Build both retrieval indexes up front so the first question isn't slow.
     print("Building retrieval indexes...")
     for corpus, count in rag.warm_index().items():
         print(f"  {corpus}: {count} documents")

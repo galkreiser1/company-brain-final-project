@@ -1,23 +1,5 @@
-"""The Webex runner: send the Webex evaluation inputs through the agent and check each.
-
-Needs this repo's MCP server running (python -m server.server). For a graded run,
-first reset the database to the seed: stop the server, run python -m server.reset_db,
-start it again. Run from the repo root:
-    .venv/bin/python -m evals.run_webex
-
-The inputs come from data/EVALUATION-INPUTS.yaml (workflow "webex"). Each goes through
-Maya's front door, exactly as a user's message would: the plan step decides whether
-Maya answers or passes it to the Webex workflow (webex/).
-  - W-I-01, W-I-02, W-I-03: one conversation each;
-  - W-S-01: its four turns in one conversation (Sara, HR);
-  - then W-I-03 again, in a new conversation: the same answer, and no new rows.
-The checks live in evals/webex_checks.py.
-
-Outputs: a short summary per input in the terminal, everything in full in
-runs/webex.log, a JSON record in runs/webex_<YYYYmmdd-HHMMSS>.json, and one Langfuse
-trace per input (its link is printed), tagged with the case id and turn.
-Exit code 1 if any check failed.
-"""
+"""The Webex runner: send the Webex evaluation inputs through Maya and check each.
+Needs the MCP server on a fresh DB (server.reset_db). Run: `python -m evals.run_webex`."""
 
 import asyncio
 import json

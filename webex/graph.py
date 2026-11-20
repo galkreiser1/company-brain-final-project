@@ -1,21 +1,5 @@
 """The Webex agent: works out why someone can't use a system, and what to do.
-
-The steps (docs/webex-design.md, section 3), each its own graph node:
-  lookup   -> calls the read tools, in a fixed order
-  search   -> searches the help articles, policies, contracts and memos
-  diagnose -> turns the records into a Diagnosis
-  decide   -> picks one path: answer_only, reuse, approve_then_file or refuse
-  request_approval -> (approve_then_file only) saves an approval for the manager
-  respond  -> code builds the AccessDecision; a model writes only its `answer`
-  wait     -> pauses until resumed, then re-reads the approval from the database
-  file_request -> the write gate: files the access request only if the approval
-              row in the database says approved
-
-Each run is saved under its request key (webex-E001-S001) in
-runs/webex_checkpoints.sqlite, so a paused run survives the program stopping.
-
-Each step gets the state and returns only the keys it changes, as in maya/graph.py.
-"""
+Steps: lookup, search, diagnose, decide, request_approval, respond, wait, file_request."""
 
 import json
 from functools import partial
@@ -73,10 +57,7 @@ class WebexState(TypedDict, total=False):
 
 async def lookup(state: WebexState, toolbox: Toolbox) -> dict:
     """Call the read tools for this person and system, always in the same order.
-
-    Returns: {"records": ...}, or {"problem": ...} if the person or the
-    subscription can't be found exactly (then nothing else is looked up).
-    """
+    Returns {"problem": ...} if the person or subscription can't be found exactly."""
     request = state["request"]
     # get_employee also matches names, so keep only the exact id.
     people = await toolbox.call("get_employee", query=request.employee_id)
@@ -126,9 +107,8 @@ def diagnose(state: WebexState) -> dict:
     ]
     existing_request_id = existing[0]["request_id"] if existing else None
 
-    # Approvals still waiting on that request. (The approval this run asks for
-    # itself is kept in state["approval"] and reported as an action, not here,
-    # so a replay reports the same thing as the first run.)
+    # Approvals still waiting on that request. This run's own approval is reported as
+    # an action instead, so a replay reports the same thing as the first run.
     open_approval_ids = [
         a["approval_id"] for a in records["approvals"]
         if existing_request_id and a["request_id"] == existing_request_id
@@ -198,11 +178,7 @@ async def request_approval(state: WebexState, toolbox: Toolbox) -> dict:
 
 async def wait_for_approval(state: WebexState, toolbox: Toolbox) -> dict:
     """Pause the run here. When resumed, read the approval row again.
-
-    interrupt() saves the run and stops. On resume, LangGraph runs this node again
-    from the top, and interrupt() then returns the resume value instead of stopping.
-    We don't use that value: a message saying "approved" can't approve anything.
-    """
+    The resume value is ignored: a message saying "approved" can't approve anything."""
     approval = state["approval"]
     interrupt({"approval_id": approval["approval_id"], "approver_id": approval["approver_id"]})
     rows = await toolbox.call("list_approvals", employee_id=state["request"].employee_id)
@@ -214,9 +190,7 @@ async def wait_for_approval(state: WebexState, toolbox: Toolbox) -> dict:
 
 async def file_request(state: WebexState, toolbox: Toolbox) -> dict:
     """File the access request, but only if the approval row says approved now.
-
-    It reads the row again itself instead of trusting the state, so nothing that
-    resumed the run, and no message text, can open the gate."""
+    Re-reads the row itself, so nothing that resumed the run, and no message, can open the gate."""
     request, diagnosis = state["request"], state["diagnosis"]
     approval_id = state["approval"]["approval_id"]
     rows = await toolbox.call("list_approvals", employee_id=request.employee_id)
@@ -279,9 +253,8 @@ def after_decide(state: WebexState) -> str:
 
 
 def by_approval(state: WebexState) -> str:
-    """approved -> file_request; still open or rejected -> respond (which then
-    pauses or ends). Used after request_approval too, so a run stopped after the
-    approval but before filing files when asked again."""
+    """approved -> file_request; still open or rejected -> respond.
+    Also used after request_approval, so a run stopped before filing files when asked again."""
     approval = state.get("approval")
     if not state.get("problem") and approval and approval["status"] == "approved":
         return "file_request"
@@ -297,15 +270,8 @@ def after_respond(state: WebexState) -> str:
 
 def build_graph(toolbox: Toolbox, retriever: EvidenceRetriever, answer_model=None,
                 checkpointer=None):
-    """lookup -> search -> diagnose -> decide -> respond, except on approve_then_file:
-    request_approval, then by the approval's status: open -> respond -> wait (pause),
-    approved -> file_request -> respond, rejected -> respond.
-    A lookup that finds nothing goes straight to respond.
-
-    `answer_model` words the answer (a fake in tests). Not called `writer`: LangGraph
-    fills a node argument with that name itself.
-    `checkpointer` saves each run (an open_checkpointer(), or InMemorySaver in tests);
-    the pause needs one."""
+    """Wire the Webex steps; approve_then_file pauses in `wait` until the approval is decided.
+    Not called `writer`: LangGraph fills a node argument with that name itself."""
     graph = StateGraph(WebexState)
     graph.add_node("lookup", partial(lookup, toolbox=toolbox))
     graph.add_node("search", partial(search, retriever=retriever))
@@ -328,10 +294,8 @@ def build_graph(toolbox: Toolbox, retriever: EvidenceRetriever, answer_model=Non
     graph.add_conditional_edges("respond", after_respond, {"wait": "wait", END: END})
     graph.add_conditional_edges("wait", by_approval, approval_routes)
     graph.add_edge("file_request", "respond")
-    # No Langfuse callback here: Maya's graph has one, and a graph run inside a Maya node
-    # inherits it, so Webex's steps are traced under Maya's handoff/webex step. A second
-    # callback here would record every Webex step twice. webex.approve, which runs Webex
-    # without Maya, passes its own (traced_run_config).
+    # No Langfuse callback: a Webex run inside a Maya node inherits Maya's, and a second
+    # one would record every step twice. webex.approve passes its own.
     return graph.compile(checkpointer=checkpointer)
 
 
@@ -361,9 +325,7 @@ def traced_run_config(request_key: str) -> dict:
 
 async def run_webex(graph, toolbox: Toolbox, request: WebexRequest) -> AccessDecision:
     """Run one request and return its AccessDecision (status "pending" if it paused).
-
-    Asking again lands on the same saved run and starts it over from lookup, so it
-    sees what's in the database now: the approval it already asked for is reused."""
+    Asking again restarts the same saved run from lookup, reusing its approval."""
     # One subscription read both names the run and feeds lookup, so it isn't read twice.
     subscriptions = await toolbox.call("check_software_subscription", software=request.software)
     config = run_config(request_key_for(request, subscriptions))

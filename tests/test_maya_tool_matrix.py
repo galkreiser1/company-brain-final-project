@@ -1,14 +1,5 @@
-"""The matrix test: can every S2 turn reach the tools it needs? (No model calls.)
-
-    .venv/bin/python -m pytest -v tests/test_maya_tool_matrix.py
-
-One case per (turn, accepted topic) in session S2 of the golden dataset. The planner
-may pick any accepted topic, so each one's loadout must hold the turn's tools. A
-failing case is a bug in LOADOUTS (or REQUIRED_COLLECTIONS), not in the model: fix
-the table, not the test.
-
-Then, once: the write tool is unreachable on every path.
-"""
+"""The matrix test: can every S2 turn reach the tools it needs, and never the write tool?
+A failing case is a bug in LOADOUTS (or REQUIRED_COLLECTIONS): fix the table, not the test."""
 
 import json
 

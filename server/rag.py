@@ -1,22 +1,5 @@
-"""
-The retrieval tools' engine (server side).
-
-Lesson 9's rag.py, widened from one corpus to two. Retrieval over local FAISS
-indexes — the same idea as Lessons 6–7, deliberately shrunk so this lab stays
-standalone (no OpenSearch collection to stand up). The MCP server calls search();
-the agent on the other side never sees any of this.
-
-Two corpora, because this lesson's workflow needs two different kinds of document:
-  - it_kb   : IT how-to / troubleshooting articles      -> search_knowledge_base
-  - hr_docs : employment documents + internal memos     -> search_hr_documents
-
-The second one is new here, and it is where the session's *early constraints* live
-(the Q3 SaaS freeze memo, an offer letter's equipment entitlement). Retrieval is
-one context source among several in this lesson — not the subject of it.
-
-Each document is short, so we embed it whole as a single chunk. Titan returns
-normalized vectors, so an inner-product index is cosine similarity.
-"""
+"""The retrieval tools' engine (server side): local FAISS indexes over it_kb and hr_docs.
+Each short document is one chunk; Titan vectors are normalized, so inner product is cosine."""
 
 import functools
 import json
@@ -46,9 +29,7 @@ _bedrock = boto3.client("bedrock-runtime", region_name=REGION)
 
 
 def embed_text(text: str) -> list[float]:
-    """One Titan embedding call. normalize=True so inner product == cosine
-    similarity. The index and the query must use the SAME model, or the vector
-    geometry is meaningless."""
+    """One Titan embedding call (normalized). Index and query must use the same model."""
     resp = _bedrock.invoke_model(
         modelId=EMBED_MODEL_ID,
         body=json.dumps({"inputText": text, "dimensions": EMBED_DIM, "normalize": True}),

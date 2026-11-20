@@ -1,18 +1,5 @@
-"""Load the NovaOps documents into Maya's OpenSearch index.
-
-    .venv/bin/python -m scripts.ingest_documents
-
-Run order:
-  1. read  - split the documents into chunk records (maya/ingest.py). No AWS.
-  2. index - create the index, if it doesn't exist yet.
-  3. embed - add a vector to each record (one Bedrock call per chunk).
-  4. load  - upload all records in one bulk request.
-  5. clean - delete chunks this run didn't load (removed sections or files).
-  6. check - wait until the chunks are searchable, then count them per collection.
-
-Safe to re-run: each chunk is stored under its chunk_id, so loading it again replaces
-it instead of adding a copy, and step 5 removes chunks that no longer exist.
-"""
+"""Load the NovaOps documents into Maya's OpenSearch index: `python -m scripts.ingest_documents`.
+Safe to re-run: chunks are stored by chunk_id, and chunks no longer loaded are deleted."""
 
 import time
 from collections import Counter
@@ -50,11 +37,7 @@ def embed_records(records: list[dict]) -> None:
 # 4. LOAD ---------------------------------------------------------------------
 
 def bulk_actions(records: list[dict]) -> list[dict]:
-    """One bulk "index" action per record.
-
-    `_id` is the chunk_id. Indexing a document with an _id that already exists
-    replaces it, which is why re-running creates no duplicates.
-    """
+    """One bulk "index" action per record; `_id` is the chunk_id, so a re-run replaces it."""
 
     return [
         {"_index": OPENSEARCH_INDEX, "_id": record["chunk_id"], "_source": record}
@@ -65,10 +48,7 @@ def bulk_actions(records: list[dict]) -> list[dict]:
 # 5. CLEAN --------------------------------------------------------------------
 
 def indexed_chunk_ids(client) -> set[str]:
-    """The _id of every chunk in the index.
-
-    One search returns at most 10,000 hits, plenty for our ~270 chunks.
-    """
+    """The _id of every chunk in the index (one search: max 10,000 hits, plenty for ~270)."""
 
     response = client.search(index=OPENSEARCH_INDEX, body={
         "size": 10_000,
@@ -80,11 +60,7 @@ def indexed_chunk_ids(client) -> set[str]:
 
 def delete_stale_chunks(client, records: list[dict]) -> list[str]:
     """Delete every chunk in the index that this run didn't load. Returns their ids.
-
-    A chunk goes stale when its section or file was removed, or its document was
-    skipped this run. Only call this after the load succeeded: after a failed load,
-    good chunks would look stale too.
-    """
+    Only call after a successful load, or good chunks would look stale too."""
 
     loaded_ids = {record["chunk_id"] for record in records}
     stale_ids = sorted(indexed_chunk_ids(client) - loaded_ids)
@@ -99,11 +75,7 @@ def delete_stale_chunks(client, records: list[dict]) -> list[str]:
 # 6. CHECK --------------------------------------------------------------------
 
 def wait_until_searchable(client, expected: int, timeout: int = 60) -> bool:
-    """Wait until a search sees exactly `expected` chunks. False if it times out.
-
-    Serverless has no manual "refresh": new documents show up in searches a few
-    seconds after loading, so we ask for the count every 2 seconds.
-    """
+    """Wait until a search sees exactly `expected` chunks (no manual refresh). False on timeout."""
 
     deadline = time.time() + timeout
     while time.time() < deadline:

@@ -1,8 +1,5 @@
-"""Turn the NovaOps documents into records ready to index. Pure functions: no AWS.
-
-Each document is split at its "## " headings, and each piece (a "chunk") becomes one
-record. The script scripts/ingest_documents.py adds the vectors and loads them.
-"""
+"""Turn the NovaOps documents into records ready to index (one per "## " chunk). Pure: no AWS.
+scripts/ingest_documents.py adds the vectors and loads them."""
 
 import json
 import re
@@ -39,13 +36,8 @@ def document_paths(documents_dir: Path) -> list[Path]:
 # 2. SPLIT ONE DOCUMENT -------------------------------------------------------
 
 def split_sections(text: str) -> list[tuple[str, str]]:
-    """Split a document at its "## " headings. Returns (heading, text) pairs.
-
-    - The text before the first heading (title and header lines) is its own piece,
-      with heading "".
-    - Each piece's text keeps its heading line, so the heading is searchable too.
-    - A document with no headings (the memos) comes back as one piece.
-    """
+    """Split a document at its "## " headings into (heading, text) pairs.
+    Text before the first heading is its own piece (heading ""); each keeps its heading line."""
 
     sections = []
     heading, lines = "", []
@@ -62,11 +54,8 @@ def split_sections(text: str) -> list[tuple[str, str]]:
 
 
 def front_matter(text: str) -> tuple[dict[str, str], str]:
-    """Split off a document's front matter: the "key: value" lines between two "---"
-    lines at the very top (the handbook and the manager playbook have it).
-
-    Returns: (the keys and values, the text after it). No front matter: ({}, text).
-    """
+    """Split off the "key: value" front matter between two leading "---" lines.
+    Returns (keys and values, the rest); no front matter: ({}, text)."""
 
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
@@ -119,12 +108,8 @@ class UnknownAudience(ValueError):
 
 
 def document_audience(declared: str | None, subject: str | None) -> str:
-    """Who may read a document:
-      - "hr_or_subject": it's about one employee (HR or that employee);
-      - "manager": its front matter says audience: manager (managers only);
-      - "all": everyone (front matter says all, or there's no front matter).
-    Raises UnknownAudience for any other declared value.
-    """
+    """Who may read a document: "hr_or_subject" (about one employee), "manager", or "all".
+    Raises UnknownAudience for any other declared value."""
 
     if declared is not None and declared not in DECLARED_AUDIENCES:
         raise UnknownAudience(f"audience '{declared}' is not one of {DECLARED_AUDIENCES}")
@@ -135,10 +120,7 @@ def document_audience(declared: str | None, subject: str | None) -> str:
 
 def subject_employee_id(text: str, employee_ids: dict[str, str]) -> str | None:
     """The id of the employee the document is about, or None if it names nobody.
-
-    Raises UnknownEmployee if the "Employee:" name isn't exactly an employee's full
-    name. Guessing "all" there could show one person's private file to everyone.
-    """
+    Raises UnknownEmployee on an inexact name: guessing "all" could expose a private file."""
 
     name = header_value(text, EMPLOYEE_KEYS)
     if name is None:
@@ -185,12 +167,8 @@ def document_records(path: Path, documents_dir: Path, employee_ids: dict) -> lis
 
 
 def read_records(data_dir: Path) -> tuple[list[dict], list[str]]:
-    """Every chunk of every document, as records, plus the documents skipped.
-
-    A document naming an unknown employee, or declaring an unknown audience, is
-    skipped (with the reason), so one bad file doesn't stop the others from being
-    indexed, and nothing is shown to people it may not be meant for.
-    """
+    """Every chunk of every document, as records, plus the documents skipped (with the reason).
+    A bad document is skipped, so it neither blocks the others nor reaches the wrong readers."""
 
     documents_dir = data_dir / "documents"
     employee_ids = load_employee_ids(data_dir)

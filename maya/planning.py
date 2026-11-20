@@ -35,9 +35,8 @@ IMPORTANT_POINTERS = (
     # looked up and passed her name where a tool needs her id (which finds nothing).
     "- An employee id (like E001) is not the person's name. If a tool needs an "
     "employee_id you don't have, look it up with get_employee first."
-    # Asked what "the manager's guide" says, a regular employee got an answer that began
-    # "The manager guide says ..." while it rested on a handbook page: the guide is
-    # filtered out of their search, but the wording claimed it had been read.
+    # The manager guide is filtered out of an employee's search, but answers still
+    # claimed "the manager guide says ..." from a handbook page.
     "\n- Say which document an answer comes from by its own title. If the user asks "
     "about a document that isn't in DOCUMENTS FOR THIS TURN (for example the "
     "manager's guide), say you don't have access to it; never write as if you had "
@@ -47,9 +46,7 @@ IMPORTANT_POINTERS = (
     "\n- When the user asks what in a pasted email or thread is theirs to do, list "
     "only their own items. Don't name or summarise other people's items; at most say "
     "that the rest sits with others."
-    # The onboarding session, turn 9: asked if a seat needs Finance, Maya answered from
-    # the user's own turn-1 rule ("the freeze applies to anything this costs us") and
-    # dropped the cited memo's actual threshold (USD 7,500).
+    # Maya once followed the user's own rule and dropped the memo's real threshold.
     "\n- When the user's own rule and a document's rule both apply, give the "
     "document's exact rule (threshold, amount, date) as the reason; the user's words "
     "are only context."
@@ -74,10 +71,8 @@ Intent = Literal[
 
 
 # THE STRUCTURED PLAN ---------------------------------------------------------
-#
-# The planner must answer with a TurnPlan (structured output). Everything below is
-# read by the model: the intent list, the field descriptions, and the prompt. A field's
-# description works exactly like prompt text.
+# The planner answers with a TurnPlan; the intent list, field descriptions and docstring
+# are all read by the model like prompt text.
 
 # A short description of each topic, sent to the planner as part of its prompt.
 INTENT_GLOSS = (
@@ -95,11 +90,8 @@ INTENT_GLOSS = (
 )
 
 
-# The docstring is sent to the planner as the schema's description, so it is kept word
-# for word from Lesson 10's stage 3 (whose TurnPlan is stage 2's with this docstring).
-# New here (not in Lesson 10): requires_tools is split into needs_documents (drives the
-# search) and needs_records (drives the tools and the rearm), and search_query and
-# subject_name feed the retrieve and authorize steps.
+# The docstring is sent to the planner as the schema description (kept from Lesson 10).
+# needs_documents drives the search; needs_records drives the tools and the rearm.
 class TurnPlan(BaseModel):
     """Unchanged from stage 02 — what THIS turn needs."""
 
@@ -153,10 +145,8 @@ class TurnPlan(BaseModel):
     )
 
 
-# For each topic, the document collections a good answer needs. If the first search
-# finds nothing from one of them, the retrieve step searches once more, limited to the
-# missing ones (see retrieve() in graph.py). An empty list: any collection will do.
-# (It lives here, not in loadout.py, because loadout.py imports this file.)
+# Per topic, the collections a good answer needs; missing ones trigger one extra search.
+# Empty list: any collection will do. (Here, not in loadout.py, to avoid an import cycle.)
 REQUIRED_COLLECTIONS: dict[str, list[str]] = {
     "policy_question": ["policies"],
     "employee_lookup": ["employment"],
@@ -171,9 +161,8 @@ REQUIRED_COLLECTIONS: dict[str, list[str]] = {
 
 
 def fallback_plan() -> TurnPlan:
-    """The plan used when the planner's answer can't be read: topic "other", documents
-    and records both needed, no subject. Needing both is the safe guess: it allows a
-    search and the read tools, never the write tool (which Maya doesn't load)."""
+    """Plan used when the planner's answer can't be read: topic "other", both lookups on.
+    The safe guess: allows a search and the read tools, never the write tool."""
 
     return TurnPlan(current_intent="other", needs_documents=True, needs_records=True)
 
@@ -187,11 +176,7 @@ class ContextPlan(TurnPlan):
 
 
 def within_one_letter(a: str, b: str) -> bool:
-    """True if a and b differ by at most one letter: one extra, missing or changed.
-
-    "rrachel" and "rachel" do (one extra r); "stien" and "stein" don't (two letters
-    swapped is two changes).
-    """
+    """True if a and b differ by at most one letter: one extra, missing or changed."""
 
     if len(a) > len(b):
         a, b = b, a  # a is now the shorter one, or the same length
@@ -207,12 +192,7 @@ def within_one_letter(a: str, b: str) -> bool:
 
 def match_employee_name(name: str, employee_ids: dict[str, str]) -> str | None:
     """The employee's full name that `name` means, or None.
-
-    An exact match (any case) wins. If there's none, a name whose every word is at
-    most one letter off (within_one_letter) counts, e.g. "rrachel stein" means
-    "Rachel Stein". Only if exactly one employee is that close: when two could be
-    meant, guessing would answer about the wrong person.
-    """
+    Exact match first, else the one name with every word one letter off; never guess."""
 
     wanted = name.strip().lower().split()
     if not wanted:
@@ -229,9 +209,8 @@ def match_employee_name(name: str, employee_ids: dict[str, str]) -> str | None:
 
 
 def misspells_name(text: str, name: str) -> bool:
-    """True if `text` has `name` misspelled: words that are each at most one letter off
-    and not all exact ("rrachel stein" for "Rachel Stein"). A text that doesn't name the
-    person at all ("her checklist") doesn't misspell it."""
+    """True if `text` misspells `name`: each word at most one letter off, not all exact.
+    A text that doesn't name the person at all doesn't misspell it."""
     wanted = name.lower().split()
     words = re.findall(r"[a-z]+", text.lower())
     for start in range(len(words) - len(wanted) + 1):
@@ -243,17 +222,8 @@ def misspells_name(text: str, name: str) -> bool:
 
 def build_context_plan(turn_plan: TurnPlan, employee_ids: dict[str, str],
                        user_message: str = "") -> ContextPlan:
-    """Add the code-filled fields to the planner's plan.
-
-    Gets: the planner's TurnPlan, {full name: employee id} (load_employee_ids), and
-    the user's message.
-    Returns: the ContextPlan.
-      - subject_employee_id: the id of the employee subject_name means
-        (match_employee_name: exact, or each word one letter off). None if there's no
-        name, or no single employee matches. A matched misspelling is replaced by the
-        real name, e.g. "rrachel stein" becomes "Rachel Stein".
-      - required_evidence: the topic's collections if documents are needed, else [].
-    """
+    """Add the code-filled fields (subject_employee_id, required_evidence) to the plan.
+    A matched misspelling is replaced by the real name."""
 
     matched_name = match_employee_name(turn_plan.subject_name, employee_ids)
     subject_id = employee_ids[matched_name] if matched_name else None
@@ -263,9 +233,8 @@ def build_context_plan(turn_plan: TurnPlan, employee_ids: dict[str, str],
         required = list(REQUIRED_COLLECTIONS.get(turn_plan.current_intent, []))
 
     fields = turn_plan.model_dump()
-    # Misspelled if the planner's name was off, or if the message itself misspells it:
-    # the planner often fixes "rrachel stein" to "Rachel Stein" itself, while the answer
-    # model still sees (and looks up) the message as typed.
+    # The planner often fixes the name itself, while the answer model still sees the
+    # message as typed, so check both.
     corrected = bool(matched_name) and (
         matched_name.lower() != turn_plan.subject_name.strip().lower()
         or misspells_name(user_message, matched_name)
@@ -299,11 +268,7 @@ PLANNER_PROMPT = (
 
 
 def message_text(message) -> str:
-    """Return a message's content as plain text.
-
-    Bedrock gives content either as a string or as a list of "content blocks". A text
-    block is a dict like {"text": "..."}. This joins the text of all blocks.
-    """
+    """Return a message's content as plain text (joins Bedrock's text content blocks)."""
 
     content = getattr(message, "content", message)
     if isinstance(content, str):
@@ -347,12 +312,8 @@ def _render_tool_calls(text: str, calls: list) -> str:
 
 
 def render_transcript(messages: list, tool_chars: int = 400) -> str:
-    """Write the history out as plain text, for a model that only needs to read it.
-
-    Each line starts with the speaker: [human], [ai], or [tool result: name].
-    Each tool result is cut to `tool_chars` characters (400 by default). The first
-    400 characters usually hold the answer; the rest is mostly structure.
-    """
+    """Write the history as plain text, one "[speaker]" line per message.
+    Tool results are cut to `tool_chars`; the first 400 usually hold the answer."""
 
     lines = []
     for message in messages:
@@ -371,17 +332,11 @@ def render_transcript(messages: list, tool_chars: int = 400) -> str:
 
 
 # THE ANSWER CALL'S WINDOW ----------------------------------------------------
-#
-# A "turn" starts with a user message (HumanMessage) and includes everything after it:
-# the model's tool calls, the tool results, and the model's answer.
+# A "turn" is a user message plus everything after it (tool calls, results, answer).
 
 def recent_turns(messages: list, keep: int = 2) -> list:
     """Return the last `keep` turns of the conversation.
-
-    It cuts only at user messages. That keeps every tool call together with its
-    result. If a cut separated them, Bedrock would reject the whole request, because
-    each tool call must be followed by its result.
-    """
+    Cuts only at user messages: Bedrock rejects a tool call separated from its result."""
 
     turn_starts = [
         index
@@ -409,13 +364,7 @@ def _is_tool_traffic(message) -> bool:
 
 def conversation_window(messages: list, keep: int = 2) -> list:
     """The last `keep` turns, with tool calls and results removed from older turns.
-
-    - The current turn stays complete. The model may be in the middle of using tools,
-      and it needs its own tool calls and their results to finish.
-    - In older turns, the tool calls and results are noise by now, so they are
-      dropped. Each tool call is dropped together with its result, so no tool call is
-      left without its result (which Bedrock would reject).
-    """
+    The current turn stays complete; each call is dropped with its result (Bedrock rule)."""
 
     window = recent_turns(messages, keep)
     current_turn = recent_turns(messages, 1)
@@ -439,12 +388,8 @@ def _bullets(items: list[str]) -> str:
 
 
 def render_plan(plan: TurnPlan) -> str:
-    """The plan as text, added to the end of the answer call's system prompt.
-
-    It includes the intent, facts, and constraints, plus the right name when the
-    message misspelled one. The lookup flags, the subject and `action_confirmed` aren't
-    included otherwise: the answer model doesn't need them.
-    """
+    """The plan as text, appended to the answer call's system prompt.
+    Includes intent, facts, constraints and a corrected name; the rest isn't needed."""
 
     # Only after a corrected misspelling: otherwise the model would look up the name as
     # typed ("rrachel stein") and find nobody. Only a ContextPlan has these fields.
@@ -463,11 +408,8 @@ def render_plan(plan: TurnPlan) -> str:
 
 
 def render_evidence(evidence: list[dict]) -> str:
-    """The retrieved document chunks as a labelled block, for the answer call.
-
-    Each chunk is labelled with its chunk_id (and section and date), so the answer can
-    cite exactly where a claim came from. No chunks: no block at all.
-    """
+    """The retrieved chunks as a block labelled by chunk_id, so the answer can cite them.
+    No chunks: no block."""
 
     if not evidence:
         return ""
@@ -490,12 +432,7 @@ def render_evidence(evidence: list[dict]) -> str:
 
 def answer_messages(state: dict, plan: TurnPlan) -> list:
     """What the answer call receives: the plan, the documents, and the last two turns.
-
-    - The system prompt is ASSISTANT_PROMPT, then IMPORTANT_POINTERS, then the plan,
-      then this turn's retrieved chunks (see render_evidence).
-    - Then come the last KEEP_VERBATIM_TURNS turns (see conversation_window): the
-      previous turn without its tool calls, and the current turn in full.
-    """
+    System prompt: ASSISTANT_PROMPT, IMPORTANT_POINTERS, plan, evidence; then the window."""
 
     evidence = state.get("evidence") or []
     system_prompt = (
@@ -506,8 +443,7 @@ def answer_messages(state: dict, plan: TurnPlan) -> list:
 
 
 # THE RESPOND CALL ------------------------------------------------------------
-# The last model call of a turn. It turns the answer into a MayaReply (answer,
-# citations, maybe a checklist). Code then checks its citations (maya/respond.py).
+# Turns the answer into a MayaReply; code then checks its citations (maya/respond.py).
 
 RESPOND_PROMPT = (
     "You turn an assistant's answer into a structured reply for NovaOps HR and IT "
@@ -539,10 +475,8 @@ RESPOND_PROMPT = (
 
 
 # PASTED MATERIAL ---------------------------------------------------------------
-# A user may paste an email thread and ask what in it is theirs to do. Claims taken
-# from that thread have no document or record behind them: the paste itself is the
-# source. Only such a message gets an ID the respond step may cite; an ordinary
-# question does not, so it can never be used to back up a claim.
+# A pasted thread is its own source, so only such a message gets a citable ID;
+# an ordinary question never does, so it can't back up a claim.
 
 # A forwarded-message marker, an email header line, or a quoted reply line.
 PASTED_MARKERS = re.compile(
@@ -556,12 +490,8 @@ def has_pasted_material(text: str) -> bool:
 
 
 def pasted_message_id(messages: list) -> str | None:
-    """The citable ID of this turn's user message, if it carries pasted material.
-
-    Like "user_message#3" for the third user message of the conversation: one ID per
-    turn, so a later turn can't reuse an earlier paste's ID by accident. None for an
-    ordinary message.
-    """
+    """The citable ID ("user_message#3") of this turn's message, if it has pasted material.
+    One ID per turn, so a later turn can't reuse an earlier paste's ID. None otherwise."""
 
     users = [message for message in messages if isinstance(message, HumanMessage)]
     if not users or not has_pasted_material(message_text(users[-1])):
@@ -582,12 +512,7 @@ def render_tool_results(messages: list) -> str:
 
 def respond_messages(state: dict, plan: TurnPlan, checklist_wanted: bool) -> list:
     """What the respond call receives: its rules, then everything it may cite.
-
-    Gets: the state, the turn's plan, and whether code wants a checklist this turn.
-    Returns: [system prompt, one user message] with the plan's facts and constraints,
-    the model's final answer, this turn's documents and tool results, and the saved
-    checklist (so a recap turn can reuse it).
-    """
+    Includes plan facts, the final answer, this turn's sources and the saved checklist."""
 
     current_turn = recent_turns(state["messages"], keep=1)
     saved = state.get("checklist")

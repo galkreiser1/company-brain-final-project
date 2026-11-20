@@ -1,28 +1,5 @@
-"""
-The database tools' engine (server side).
-
-A tiny SQLite layer over the NovaOps seed data. The MCP server calls these plain
-functions; the agent never touches SQL. Six tools live here:
-  - get_employee()                 read  — look up people
-  - check_software_subscription()  read  — seat usage for a SaaS (the over-limit signal)
-  - list_onboarding_tasks()        read  — an employee's onboarding checklist
-  - check_asset_inventory()        read  — laptops/monitors on hand
-  - list_employee_tickets()        read  — that person's IT tickets
-  - create_access_request()        WRITE — file a request, status pending_approval
-
-The last one is the only tool that changes anything, which is why this lesson only
-exposes it at the workflow stage where it belongs.
-
-Lesson 9 shipped the first two reads and the write; the three middle reads are new
-here. They exist so the tool catalogue is big enough for tool *selection* to matter:
-ten schemas on every call is a real, measurable cost.
-
-The DB is a file, runs/novaops.db, built from data/novaops/database/{schema,seed}.sql
-the first time it's needed. (Lesson 10 kept it in memory, so every restart wiped
-it.) A file keeps writes across restarts, which Webex needs: a run paused for
-approval must find its rows after the program stops, and a replay must be able to
-check that it added none. `python -m server.reset_db` puts it back to the seed.
-"""
+"""The database tools' engine: plain SQLite functions over the NovaOps seed data.
+The DB is a file (runs/novaops.db), so writes survive restarts; server.reset_db resets it."""
 
 import functools
 import sqlite3
@@ -37,9 +14,7 @@ DB_PATH = PROJECT_ROOT / "runs" / "novaops.db"
 # The statuses create_access_request may file a request with.
 FILED_STATUSES = ("pending_approval", "blocked", "approved")
 
-# Only non-sensitive profile columns. A production version of this tool would also
-# filter by the caller's user group (HR-only fields exist) — that guardrail is the
-# subject of the homework, not this lab.
+# Only non-sensitive profile columns (HR-only fields exist).
 EMPLOYEE_FIELDS = (
     "employee_id, full_name, email, role, department_id, "
     "manager_id, location, employment_type, status, systems_allowed_by_role"
@@ -48,9 +23,7 @@ EMPLOYEE_FIELDS = (
 
 def reset_database() -> None:
     """Delete runs/novaops.db and rebuild it from the seed SQL.
-
-    Stop the server first: it keeps its connection open, and would go on using
-    the deleted file."""
+    Stop the server first: it keeps its connection open to the deleted file."""
     DB_PATH.parent.mkdir(exist_ok=True)
     DB_PATH.unlink(missing_ok=True)
     conn = sqlite3.connect(DB_PATH)
@@ -63,11 +36,7 @@ def reset_database() -> None:
 @functools.lru_cache(maxsize=1)
 def _conn() -> sqlite3.Connection:
     """Open the database file once, building it from the seed if it's missing.
-
-    check_same_thread=False because FastMCP runs sync tools in a worker thread,
-    which may not be the thread that opened this connection. The agent calls
-    tools one at a time, so no concurrent-write guarding is needed here — a real
-    multi-user server would need it."""
+    check_same_thread=False: FastMCP runs sync tools in a worker thread."""
     if not DB_PATH.exists():
         reset_database()
     conn = sqlite3.connect(DB_PATH, check_same_thread=False)
@@ -76,12 +45,8 @@ def _conn() -> sqlite3.Connection:
 
 
 def get_employee(query: str) -> list[dict]:
-    """Look up NovaOps employees by id, email, or (partial) name.
-
-    Returns EVERY match — the seed data intentionally has duplicate first names
-    (two Daniels, two Mayas, two Saras), so a name search can return more than one
-    person, which the agent then has to disambiguate.
-    """
+    """Look up employees by id, email, or (partial) name.
+    Returns every match: the seed has duplicate first names on purpose."""
     like = f"%{query}%"
     rows = _conn().execute(
         f"SELECT {EMPLOYEE_FIELDS} FROM employees "
@@ -94,16 +59,7 @@ def get_employee(query: str) -> list[dict]:
 
 def check_software_subscription(software: str) -> list[dict]:
     """Look up a SaaS subscription's seat usage by software or vendor name.
-
-    Resolves the name against both the system catalog and the vendor list, so
-    'Webex', 'webex', or a partial match all work. Returns seat_limit against the
-    seats currently in use, plus a computed `over_limit` flag — the signal an
-    access workflow reads to decide whether a new seat needs approval.
-
-    `annual_cost` is included because approval thresholds are stated in money, not
-    seats. A tool that returns only what its immediate caller needs quietly forces
-    the model to guess at the rest, and it will guess confidently.
-    """
+    Adds `over_limit`; includes `annual_cost` because approval thresholds are in money."""
     like = f"%{software}%"
     rows = _conn().execute(
         "SELECT sub.subscription_id, sub.system_id, sys.system_name, v.vendor_name, "
@@ -127,11 +83,7 @@ def check_software_subscription(software: str) -> list[dict]:
 
 def list_onboarding_tasks(employee_id: str) -> list[dict]:
     """Return one employee's onboarding checklist, earliest due date first.
-
-    The checklist is the system of record for onboarding: a task is done only when
-    this table says so. Statuses that matter to the workflow are `blocked` (something
-    is in the way) and `planned`/`pending` (still open).
-    """
+    The system of record for onboarding: a task is done only when this table says so."""
     rows = _conn().execute(
         "SELECT task_id, task_type, description, owner_group, status, due_date "
         "FROM onboarding_tasks WHERE employee_id = ? ORDER BY due_date, task_id",
@@ -141,11 +93,7 @@ def list_onboarding_tasks(employee_id: str) -> list[dict]:
 
 
 def check_asset_inventory(asset_type: str = "", location: str = "") -> list[dict]:
-    """Return hardware assets, optionally narrowed to a type and/or a location.
-
-    Both filters are optional substring matches, so 'Laptop' / 'israel' / '' all work.
-    `status` is the operative field: 'available' means it can be assigned now.
-    """
+    """Return hardware assets, optionally filtered by type and/or location (substring)."""
     rows = _conn().execute(
         "SELECT asset_id, asset_type, model, status, location, employee_id, notes "
         "FROM assets "
@@ -157,12 +105,7 @@ def check_asset_inventory(asset_type: str = "", location: str = "") -> list[dict
 
 
 def list_employee_tickets(employee_id: str, status: str = "") -> list[dict]:
-    """Return an employee's IT tickets, newest first; optionally filter by status.
-
-    Used to answer 'what's already been reported?' — and, in this lesson, to show
-    how a *resolved* earlier issue keeps polluting the model's context if nothing
-    ever drops it.
-    """
+    """Return an employee's IT tickets, newest first; optionally filter by status."""
     rows = _conn().execute(
         "SELECT ticket_id, category, subcategory, priority, status, subject, "
         "       created_at, assigned_team, related_system_id "
@@ -182,14 +125,8 @@ def create_access_request(
     approver_id: str | None = None,
     decision_reason: str | None = None,
 ) -> dict:
-    """File a new access request for an employee to a system.
-
-    It resolves the software name to a system id, inserts a row into
-    access_requests, and returns the created record. By default (Lesson 10's
-    behaviour) the row waits as pending_approval with no approver. Webex files only
-    after a recorded approval, so it passes the status (blocked or approved), the
-    approver and the reason, e.g. "42 of 40 seats in use (SUB001)".
-    """
+    """File a new access request for an employee to a system and return the row.
+    Default status is pending_approval; Webex passes status, approver and reason."""
     if status not in FILED_STATUSES:
         raise ValueError(f"status must be one of {FILED_STATUSES}, got {status!r}.")
     conn = _conn()
@@ -239,9 +176,8 @@ def create_access_request(
 
 
 # --- Webex tools -------------------------------------------------------------
-# An approval for a NEW request is saved before that request exists, so it can't
-# point at an AR... id. It points at the Webex run key instead, e.g.
-# "webex-E001-S001" (person + system), and gets its own request_type.
+# A new request's approval is saved before the request exists, so it points at the
+# Webex run key (e.g. "webex-E001-S001") with its own request_type.
 NEW_REQUEST_TYPE = "new_access_request"
 OPEN_APPROVAL_STATUSES = ("needed", "pending")
 DECISIONS = ("approved", "rejected")
@@ -266,11 +202,7 @@ def list_access_requests(employee_id: str) -> list[dict]:
 
 def list_approvals(employee_id: str) -> list[dict]:
     """Return every approval about one employee, oldest first.
-
-    The approvals table has no employee column, so there are two ways to match:
-    a seed approval points at one of the employee's access requests (AR001), and
-    a new one points at a run key that contains the employee id (webex-E001-S001).
-    """
+    Matches seed approvals by access request id and new ones by run key."""
     rows = _conn().execute(
         "SELECT approval_id, request_type, request_id, approver_id, status, "
         "       decision_reason, created_at "
@@ -285,11 +217,7 @@ def list_approvals(employee_id: str) -> list[dict]:
 
 def request_approval(request_key: str, approver_id: str, reason: str) -> dict:
     """WRITE: ask one person to approve a new access request (status 'needed').
-
-    Safe to call twice: if this run key already has an approval that isn't
-    rejected, that row is returned and nothing new is written. So a replay of
-    the same run can't create a second approval.
-    """
+    Idempotent: an existing non-rejected approval for the run key is returned instead."""
     conn = _conn()
     if conn.execute(
         "SELECT 1 FROM employees WHERE employee_id = ?", (approver_id,)
@@ -325,10 +253,7 @@ def record_approval_decision(
     approval_id: str, approver_id: str, decision: str, reason: str = ""
 ) -> dict:
     """WRITE: save a person's decision on an open approval.
-
-    Only the approver named on the row may decide, and only once: a row that is
-    already approved or rejected can't be changed.
-    """
+    Only the named approver may decide, and only once."""
     if decision not in DECISIONS:
         raise ValueError(f"decision must be one of {DECISIONS}, got {decision!r}.")
 

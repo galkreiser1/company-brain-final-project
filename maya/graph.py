@@ -1,30 +1,5 @@
 """The Maya agent's graph: its state, its steps in run order, and the wiring.
-
-Each turn runs these steps:
-  1. check  - is it time to distil? (enough new messages since the last time)
-  2. distil - (only when step 1 says yes) turn the new messages into updated memory.
-  3. plan      - the planner reads the memory + newer messages, and writes the plan;
-                 code adds the subject's id and the collections to search.
-  4. authorize - may the caller ask about this subject? If not, go to "deny". If
-                 it's a confirmed Webex request, go to "handoff".
-  4x. deny     - (when step 4 says no) a fixed refusal, and the turn ends. No model,
-                 tool or search runs.
-  4h. handoff  - (on a confirmed Webex request) code sends one WebexHandoff to the
-                 Webex workflow, replies "pending", and the turn ends. No model call.
-  5. retrieve  - plain code searches the plan's collections with its search_query, as
-                 the caller (who is set by code, never by a model).
-  6. select    - plain code picks the turn's loadout (the tools the model may see).
-  7. model     - the answer call: the plan + the last two turns, with only the
-                 loadout's tools attached.
-  8. route     - after the model replies, decide what happens next (9a, 9b, or 10).
-  9a. tools    - (when the model asked for tools) run them, then back to step 7.
-  9b. rearm    - (when needed records weren't looked up) delete that answer, and retry
-                 step 7 once with every read tool.
-  10. respond  - turn the answer into a MayaReply (answer, citations, maybe a
-                 checklist), then code drops every citation it can't back up.
-
-Read in this order: AgentState, then the steps, then build_graph at the bottom.
-"""
+Steps: check, distil, plan, authorize, retrieve, select, model, tools/rearm, respond."""
 
 import functools
 from functools import partial
@@ -77,11 +52,7 @@ from maya.schemas import (
 
 class AgentState(TypedDict):
     """Everything saved for one conversation.
-
-    `messages` appends: its reducer (add_messages, the function that merges a step's
-    update into the old value) adds each new message to the end of the list. The other
-    fields are replaced by each update.
-    """
+    `messages` appends each update to the end (add_messages); other fields are replaced."""
 
     messages: Annotated[list, add_messages]  # the whole conversation
     plan: dict                              # this turn's plan (a ContextPlan, as a dict)
@@ -97,15 +68,11 @@ class AgentState(TypedDict):
 
 
 # THE STEPS -------------------------------------------------------------------
-# Each step gets the state, plus whatever build_graph() passes in, and returns only
-# the state fields it changes.
+# Each step gets the state (plus what build_graph() passes in) and returns only the
+# fields it changes.
 
 def distil_or_plan(state: AgentState) -> str:
-    """Step 1: at the start of a turn, decide whether to distil first.
-
-    Returns "distil" if enough new messages have piled up (see needs_distillation),
-    otherwise "plan". Most turns skip distillation, so it costs nothing on them.
-    """
+    """Step 1: return "distil" if enough new messages have piled up, otherwise "plan"."""
 
     if needs_distillation(state):
         return "distil"
@@ -113,14 +80,8 @@ def distil_or_plan(state: AgentState) -> str:
 
 
 async def distil(state: AgentState, distiller) -> dict:
-    """Step 2 (only when step 1 says so): turn the new messages into updated memory.
-
-    - Sends the old memory plus every message since it to the distiller.
-    - Keeps the new memory only if memory_is_safe() accepts it. Otherwise nothing
-      changes: the old memory and every message stay as they were.
-    - Never deletes a message. It only moves `distilled_upto`, so the planner stops
-      reading the messages that are now in the memory.
-    """
+    """Step 2: turn the new messages into updated memory, kept only if memory_is_safe() accepts it.
+    Never deletes a message; it only moves `distilled_upto`."""
 
     result = await distiller.ainvoke(distiller_messages(state))
     new_memory = result["parsed"]
@@ -136,13 +97,8 @@ async def distil(state: AgentState, distiller) -> dict:
 
 
 async def plan_turn(state: AgentState, planner, employee_ids: dict[str, str]) -> dict:
-    """Step 3: ask the planner for this turn's plan, and save it in the state.
-
-    The planner gets the memory plus only the newer messages (planner_messages in
-    memory.py). Code then adds the subject's id and the collections to search
-    (build_context_plan). If the planner's answer can't be read as a TurnPlan, use a
-    fallback plan: topic "other", documents and records both needed, no subject.
-    """
+    """Step 3: ask the planner for this turn's plan; code adds the subject id and collections.
+    If the answer isn't a valid TurnPlan, use a fallback plan (topic "other", no subject)."""
 
     result = await planner.ainvoke(planner_messages(state))
     turn_plan = result["parsed"]
@@ -153,11 +109,9 @@ async def plan_turn(state: AgentState, planner, employee_ids: dict[str, str]) ->
 
 
 def caller_from_config(config: RunnableConfig) -> CallerContext | None:
-    """Who is asking, from the run's config. None if caller_id or user_group is missing.
-
-    The caller is set by the code that starts the turn (config["configurable"]), never
-    read from a message or a model's output, so no prompt can change it.
-    """
+    """Who is asking, from the run's config (None if missing).
+    Set by the code that starts the turn, never by a message or model, so no prompt
+    can change it."""
 
     settings = config.get("configurable", {})
     caller_id = settings.get("caller_id")
@@ -181,14 +135,9 @@ REFUSAL = "I can't share another employee's onboarding information."
 
 
 def authorize_or_deny(state: AgentState, config: RunnableConfig) -> str:
-    """Step 4: may this caller ask about the employee the message is about?
-
-    Returns "deny" (see authorize_turn in retrieval.py), "handoff" (an allowed,
-    confirmed Webex request), "webex" (another Webex question, for the Webex scope),
-    or "retrieve" (go on, Maya answers). It runs before any search, tool
-    or answer call: the MCP tools don't check who is asking, so stopping the whole
-    turn is the only way to leak nothing.
-    """
+    """Step 4: return "deny", "handoff", "webex" or "retrieve".
+    Runs before any search or tool: the MCP tools don't check who is asking, so
+    stopping the whole turn is the only way to leak nothing."""
 
     plan = ContextPlan(**state["plan"])
     if not authorize_turn(caller_from_config(config), plan):
@@ -203,11 +152,7 @@ def authorize_or_deny(state: AgentState, config: RunnableConfig) -> str:
 
 def is_webex_go_ahead(plan: ContextPlan, user_message: str) -> bool:
     """True if this turn tells Maya to file Webex access for a known employee.
-
-    The model proposes, code decides: the planner's action_confirmed is only a hint.
-    Code also checks the topic, the word "Webex" in the user's own message, and that
-    the plan names a real employee to file it for.
-    """
+    action_confirmed is only a hint; code also checks topic, "Webex" and the employee."""
 
     return (
         plan.current_intent == "access_request"
@@ -224,10 +169,7 @@ WEBEX_INTENTS = {"access_request", "ticket_status"}
 
 def is_webex_question(plan: ContextPlan, user_message: str) -> bool:
     """True if Maya should pass this message to the Webex scope (without filing).
-
-    A named person must match an employee: otherwise Webex would be asked about the
-    caller instead of the person meant.
-    """
+    A named person must match an employee, or Webex would answer about the caller instead."""
 
     names_unknown_person = bool(plan.subject_name) and plan.subject_employee_id is None
     return (
@@ -238,11 +180,8 @@ def is_webex_question(plan: ContextPlan, user_message: str) -> bool:
 
 
 def deny(state: AgentState) -> dict:
-    """Step 4x (only when step 4 says no): reply with the fixed refusal. No model call.
-
-    Also clears the turn's evidence and loadout, so nothing from the last turn is left
-    looking like this turn's. The reply has no citations and no checklist.
-    """
+    """Step 4x: reply with the fixed refusal. No model call.
+    Clears evidence and loadout so nothing from the last turn looks like this turn's."""
 
     return {
         "messages": [AIMessage(REFUSAL)],
@@ -276,16 +215,8 @@ HANDOFF_FAILED = ("I couldn't reach the Webex approval workflow, so nothing was 
 
 
 async def handoff(state: AgentState, config: RunnableConfig, webex: WebexPort) -> dict:
-    """Step 4h (on a confirmed Webex request): send the request exactly once.
-
-    1. The key comes from (thread, employee, "Webex"), so asking again in the same
-       conversation gives the same key.
-    2. Key already in `handoffs`: reuse the saved result, don't send it again.
-    3. Otherwise send one WebexHandoff through the port, and save the result.
-    4. Reply with fixed text. No model call. If the port fails, say nothing was sent
-       and save nothing, so asking again can retry.
-    Caller and thread come from the run's config, never from the message.
-    """
+    """Step 4h: send the Webex request exactly once, keyed by (thread, employee, "Webex").
+    Reuses a known key's saved result; on port failure saves nothing, so a retry works."""
 
     plan = ContextPlan(**state["plan"])
     thread_id = config["configurable"]["thread_id"]
@@ -331,12 +262,8 @@ WEBEX_FAILED = "I couldn't reach the Webex workflow, so I can't answer that righ
 
 
 async def ask_webex(state: AgentState, config: RunnableConfig, webex: WebexPort) -> dict:
-    """Step 4w (a Webex question): pass it to the Webex scope and show its answer.
-
-    Webex looks up the records, searches the documents and writes the reply itself,
-    with its sources. It files nothing here: only a confirmed go-ahead (handoff) can
-    lead to a filing. Caller comes from the run's config, never from the message.
-    """
+    """Step 4w: pass a Webex question to the Webex scope and show its answer.
+    Files nothing here: only a confirmed go-ahead (handoff) can file."""
 
     plan = ContextPlan(**state["plan"])
     caller = caller_from_config(config)
@@ -374,10 +301,8 @@ def merge_evidence(first: list[Evidence], extra: list[Evidence]) -> list[Evidenc
     return first + [chunk for chunk in extra if chunk.chunk_id not in seen]
 
 
-# How many chunks Maya's main search keeps after reranking. Six, not the retriever's
-# default four: long handbook pages split into many similar sections, and with four
-# the section holding the answer (e.g. "Promotion Process") often missed the cut.
-# Webex keeps the default.
+# Chunks kept after reranking: 6, not 4, because long handbook pages split into many
+# similar sections and the right one often missed the cut. Webex keeps the default.
 SEARCH_RESULTS = 6
 
 
@@ -388,32 +313,15 @@ USER_WORDS_IN_SEARCH = 500
 
 def search_text(plan: ContextPlan, user_message: str) -> str:
     """What the search looks for: the user's own words, then the planner's query.
-
-    The planner's query resolves names and pronouns ("her" -> "Maya Cohen"), but it
-    can also drop the user's key words: "How do I get promoted here? What does the
-    path look like for a CSM?" became "career path for CSM", which found job-title
-    pages instead of the "Promotion Process" section. With both, neither can lose
-    the other's words. Still one search.
-    """
+    The planner resolves names but can drop the user's key words, so keep both in one search."""
 
     words = " ".join(user_message.split())[:USER_WORDS_IN_SEARCH]
     return f"{words} {plan.search_query}" if plan.search_query else words
 
 
 def retrieve(state: AgentState, config: RunnableConfig, retriever: EvidenceRetriever) -> dict:
-    """Step 5: search the documents for this turn. No model call of its own.
-
-    - Unknown caller: no evidence ("fail closed": no search beats a search as nobody).
-    - The plan needs no documents: no search.
-    - Otherwise: one search for the user's words plus the plan's search_query
-      (search_text), keeping SEARCH_RESULTS chunks.
-    - If the results lack a collection the topic needs (required_evidence), one more
-      search, limited to the missing collections. Never a third, even if that one
-      finds nothing. A topic with no required collections ("other") never needs one.
-    Always sets `evidence`, so last turn's chunks never carry over.
-
-    LangGraph passes `config` in because the function has a parameter of that name.
-    """
+    """Step 5: search the documents for this turn (no model call); always sets `evidence`.
+    Unknown caller: no search. At most one extra search, for missing required collections."""
 
     caller = caller_from_config(config)
     plan = ContextPlan(**state["plan"])
@@ -431,10 +339,7 @@ def retrieve(state: AgentState, config: RunnableConfig, retriever: EvidenceRetri
 
 
 def select(state: AgentState) -> dict:
-    """Step 6: turn the plan into this turn's loadout (select_tools). No model call.
-
-    Also resets `rearmed` for the new turn.
-    """
+    """Step 6: turn the plan into this turn's loadout (select_tools) and reset `rearmed`."""
 
     return {"loadout": select_tools(ContextPlan(**state["plan"])), "rearmed": False}
 
@@ -442,10 +347,7 @@ def select(state: AgentState) -> dict:
 def model_with_tools(base_model, tools_by_name: dict, names: list[str],
                      must_call_tool: bool = False):
     """Return the model with exactly these tools attached (no names: no tools).
-
-    must_call_tool: the model may not answer in text this call; it has to call one of
-    the tools (Bedrock's tool_choice "any").
-    """
+    must_call_tool forces a tool call (Bedrock's tool_choice "any")."""
 
     if not names:
         return base_model
@@ -457,21 +359,13 @@ def model_with_tools(base_model, tools_by_name: dict, names: list[str],
 
 def must_call_tool(state: AgentState) -> bool:
     """True on the retry after a missed lookup (rearm), until a tool has run.
-
-    The first try may answer without a tool; rearm deletes that answer. The retry then
-    has to call a tool, so the answer rests on the records, not on general documents
-    or an earlier message. Once a tool has run, the model is free to answer.
-    """
+    Forces the retry to rest on the records, not on documents or an earlier message."""
 
     return state["rearmed"] and not used_tool_this_turn(state["messages"])
 
 
 def call_model(state: AgentState, base_model, tools_by_name: dict) -> dict:
-    """Step 7: ask the model for an answer, with only the loadout's tools.
-
-    It gets the plan plus the last two turns (answer_messages in planning.py).
-    Returns the model's reply, which may be an answer or a request to call tools.
-    """
+    """Step 7: ask the model for an answer (plan + last two turns), with the loadout's tools."""
 
     model = model_with_tools(base_model, tools_by_name, state["loadout"],
                              must_call_tool=must_call_tool(state))
@@ -488,10 +382,7 @@ def used_tool_this_turn(messages: list) -> bool:
 
 
 def lookup_was_missed(state: AgentState) -> bool:
-    """True if the plan needed records, no tool ran, and we haven't retried yet.
-
-    Only records count: documents come from the retrieve step, not from tools.
-    """
+    """True if the plan needed records, no tool ran, and we haven't retried yet."""
 
     plan = ContextPlan(**state["plan"])
     return (
@@ -502,12 +393,7 @@ def lookup_was_missed(state: AgentState) -> bool:
 
 
 def route(state: AgentState) -> str:
-    """Step 8: after the model replies, choose the next step.
-
-    - The model asked for tools          -> "tools" (step 9a)
-    - It answered, but missed a lookup   -> "rearm" (step 9b, retry once)
-    - It answered                        -> "respond" (step 10, then the turn is over)
-    """
+    """Step 8: after the model replies, return "tools", "rearm" (missed lookup) or "respond"."""
 
     if state["messages"][-1].tool_calls:
         return "tools"
@@ -517,12 +403,8 @@ def route(state: AgentState) -> str:
 
 
 def rearm(state: AgentState, all_tool_names: list[str]) -> dict:
-    """Step 9b (only when a lookup was missed): retry once with every read tool.
-
-    - Loadout: all of Maya's tools (only read tools are ever loaded).
-    - Deletes the answer the model just wrote without a lookup (the user never saw it).
-    - Sets `rearmed`, so route() won't send this turn here a second time.
-    """
+    """Step 9b: retry once with every read tool, deleting the answer written without a lookup.
+    Sets `rearmed` so route() won't come here twice."""
 
     unseen_answer = state["messages"][-1]
     return {
@@ -533,26 +415,14 @@ def rearm(state: AgentState, all_tool_names: list[str]) -> dict:
 
 
 def reply_args(raw_message) -> dict:
-    """The responder's reply before any checks: the arguments of its MayaReply call.
-
-    Structured output works through a tool call named after the schema, so the reply
-    is that call's arguments. Raises an error if the model made no such call.
-    """
+    """The responder's raw MayaReply tool-call arguments; raises if there is no such call."""
 
     return raw_message.tool_calls[0]["args"]
 
 
 def respond(state: AgentState, responder) -> dict:
     """Step 10: turn the answer into a MayaReply, keeping only citations code can check.
-
-    1. code:  add this turn's chunk_ids and record IDs to sources_seen.
-    2. model: the responder fills a MayaReply (respond_messages in planning.py).
-    3. code:  enforce_evidence drops citations not in sources_seen, and the checklist
-              if this topic doesn't want one. It works on the raw reply, so one bad
-              item can't sink the whole reply.
-    If the reply can't be read as a MayaReply (or the call fails), the turn still
-    ends: with the model's answer, no citations and no checklist.
-    """
+    Works on the raw reply so one bad item can't sink it; on failure, keeps the bare answer."""
 
     plan = ContextPlan(**state["plan"])
     current_turn = recent_turns(state["messages"], keep=1)
@@ -581,25 +451,14 @@ def respond(state: AgentState, responder) -> dict:
 
 # WIRING ----------------------------------------------------------------------
 
-# LangGraph counts every step it runs in a turn and stops the turn with an error past
-# this limit. It stops a model that keeps asking for tools from looping forever.
-# 16, not 12: a turn that takes the retry (rearm, then a forced tool call) runs about
-# 11 steps before its first extra tool round, and 12 crashed such a turn ("how do I
-# get my software licenses sorted?" calling a second tool).
+# Max steps per turn, so a model can't loop on tools forever. 16, not 12: a rearm turn
+# with an extra tool round needs more than 12.
 RECURSION_LIMIT = 16
 
 
 def build_graph(tools: list, retriever: EvidenceRetriever, webex: WebexPort):
     """Create the models, then connect the steps into a graph.
-
-    `tools` can be everything the MCP server offers: only Maya's five read tools are
-    kept (maya_tools), so no step can ever see another one.
-    `retriever` searches the documents (an OpenSearchRetriever, or a fake in tests).
-    `webex` takes Webex questions and confirmed requests (RealWebexPort, or FakeWebexPort).
-
-    `partial(f, x=...)` makes a copy of f with x already filled in, so LangGraph can
-    call each step with just the state.
-    """
+    Only Maya's read tools are kept from `tools` (maya_tools), so no step can see another."""
 
     tools = maya_tools(tools)  # first, so everything below sees only these
     base_model = get_model()  # tools are attached per turn, in call_model
@@ -630,10 +489,7 @@ def build_graph(tools: list, retriever: EvidenceRetriever, webex: WebexPort):
     # Step 9a: LangGraph's ToolNode runs the tools the model asked for.
     graph.add_node("tools", ToolNode(tools))
 
-    # START -> (distil) -> plan -> (authorize) -> retrieve -> select -> model, then
-    # model -> tools / rearm / respond -> END, and tools and rearm go back to model.
-    # A denied turn goes plan -> deny -> END instead, a Webex go-ahead plan -> handoff -> END,
-    # and another Webex question plan -> webex -> END.
+    # Denied turns go plan -> deny -> END; Webex turns go to handoff or webex, then END.
     graph.add_conditional_edges(
         START, distil_or_plan, {"distil": "distil", "plan": "plan"},
     )
@@ -654,11 +510,7 @@ def build_graph(tools: list, retriever: EvidenceRetriever, webex: WebexPort):
     graph.add_edge("tools", "model")
     graph.add_edge("rearm", "model")
 
-    # The checkpointer saves the state per conversation (thread_id) between turns, so
-    # each turn starts with the messages of all earlier turns.
-    # with_config sets these on every run, so callers don't have to remember them:
-    #   - the step limit;
-    #   - Langfuse's callback. LangGraph tells it each time a node, model or tool call
-    #     starts and ends, and it records them as one trace per run.
+    # The checkpointer keeps each conversation's state between turns; with_config
+    # sets the step limit and Langfuse's callback (one trace per run) on every run.
     compiled = graph.compile(checkpointer=InMemorySaver())
     return compiled.with_config(recursion_limit=RECURSION_LIMIT, callbacks=[CallbackHandler()])
