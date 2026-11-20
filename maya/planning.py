@@ -54,6 +54,9 @@ IMPORTANT_POINTERS = (
     "\n- When the user asks about a specific person's equipment (their laptop, monitor, "
     "headset), check that person's onboarding tasks with list_onboarding_tasks; the "
     "task's status and due date are the answer, the policy is only background."
+    # Onboarding session, turn 1: "pull up her record" sometimes left out her id.
+    "\n- Whenever an answer is about a specific employee, name them with their employee "
+    "id the first time, like \"Maya Cohen (E001)\"."
 )
 
 

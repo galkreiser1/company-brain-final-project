@@ -97,3 +97,10 @@ def test_a_handoff_shows_webex_own_answer():
     assert [c["record_id"] for c in update["reply"]["citations"]] == ["AR001"]
     [saved] = update["handoffs"].values()
     assert (saved["status"], saved["request_id"]) == ("blocked", "AR001")
+
+
+def test_a_seat_question_labelled_ticket_stays_with_maya():
+    # The planner sometimes labels a seat question "ticket_status"; no ticket word, no Webex.
+    seat = state_for("Now the Webex seat — is one actually available for her?", "ticket_status",
+                     "Maya Cohen")
+    assert authorize_or_deny(seat, config(SARA_HR)) == "retrieve"

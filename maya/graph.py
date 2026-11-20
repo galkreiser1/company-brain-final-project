@@ -165,16 +165,22 @@ def is_webex_go_ahead(plan: ContextPlan, user_message: str) -> bool:
 # The topics the Webex scope answers (decision D2), when the message is about Webex.
 # A Salesforce request or a laptop ticket stays with Maya.
 WEBEX_INTENTS = {"access_request", "ticket_status"}
+# A "ticket" topic must say so: the planner once labelled "is a Webex seat available?" a
+# ticket question, and Webex then brought back a closed ticket. Seat questions stay with Maya.
+TICKET_WORDS = ("ticket", "login", "log in", "sign in", "error")
 
 
 def is_webex_question(plan: ContextPlan, user_message: str) -> bool:
     """True if Maya should pass this message to the Webex scope (without filing).
     A named person must match an employee, or Webex would answer about the caller instead."""
 
+    text = user_message.lower()
     names_unknown_person = bool(plan.subject_name) and plan.subject_employee_id is None
+    mentions_ticket = any(word in text for word in TICKET_WORDS)
     return (
         plan.current_intent in WEBEX_INTENTS
-        and "webex" in user_message.lower()
+        and "webex" in text
+        and (plan.current_intent != "ticket_status" or mentions_ticket)
         and not names_unknown_person
     )
 
