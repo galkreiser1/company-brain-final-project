@@ -50,6 +50,10 @@ IMPORTANT_POINTERS = (
     "\n- When the user's own rule and a document's rule both apply, give the "
     "document's exact rule (threshold, amount, date) as the reason; the user's words "
     "are only context."
+    # Maya's own session, turn 5: "am I getting a laptop?" got the general device policy.
+    "\n- When the user asks about a specific person's equipment (their laptop, monitor, "
+    "headset), check that person's onboarding tasks with list_onboarding_tasks; the "
+    "task's status and due date are the answer, the policy is only background."
 )
 
 

@@ -125,6 +125,7 @@ Proof of the durable behaviour (unit tests in `tests/test_webex_steps.py`, no se
 
 - **Binding fields fail the turn; illustrative ones only warn.** The golden file's own notes split its fields: required facts, forbidden facts, forbidden tools, forbidden and expected sources, and whether a lookup was needed are binding; the topic label, tool names and tool arguments describe the course's reference build and are expected to differ. A missed illustrative field prints as a warning (⚠) and is counted in the run record, but doesn't fail the turn. Our own checks (citations, never "granted", the closed tangent, the turn-10 replay) also fail the turn. Test: `tests/test_maya_checks.py` pins which fields can never become warnings.
 - **Results** (one full run varies by about 2 turns): 13-14 of 20 turns pass. Known misses: the promotion answer usually drops the cycle dates (April 1 / October 1) although it cites the section that has them; the laptop turn passes when Maya reads the onboarding task (1 of 3 runs).
+- **Known limitation: promotion cycle dates** (Maya's own session, turn 1). Search always finds and cites `handbook/making-a-career.md#3`, which has the dates; the answer includes them in about 1 of 3 runs. Prompt fixes were tried (a longer sentence limit, a "say when it happens" rule, a planner field listing what to cover) and none clearly helped, so they were reverted. A code check that forces a rewrite would fix this one turn but was left out as over-fitting to the golden keywords.
 
 ## Tracing (Langfuse)
 
