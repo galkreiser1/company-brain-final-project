@@ -417,7 +417,10 @@ def render_plan(plan: TurnPlan, caller_id: str | None = None) -> str:
         f"User's current intent: {plan.current_intent}\n"
         f"{subject}"
         f"Established facts you must use:\n{_bullets(plan.relevant_facts)}\n"
-        f"Constraints still in force:\n{_bullets(plan.relevant_constraints)}\n"
+        # Onboarding turn 9: Sara's "any cost" sometimes replaced the memo's USD 7,500 rule.
+        "Constraints the user stated (their words, still in force). If a document below "
+        "gives the exact rule for the same thing, state the document's rule and cite it:\n"
+        f"{_bullets(plan.relevant_constraints)}\n"
         "--- END CONTEXT ---"
     )
 
