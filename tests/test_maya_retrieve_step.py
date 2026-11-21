@@ -90,12 +90,12 @@ def test_no_documents_needed_means_no_search():
 # ONE SEARCH ------------------------------------------------------------------
 # The other half: proves the fake is wired up, so "no calls" above means skipped.
 
-def test_searches_once_with_the_plans_query_as_the_caller():
-    retriever = FakeRetriever()
+def test_searches_with_the_plans_query_as_the_caller():
+    retriever = FakeRetriever(filtered=[])
 
     result = retrieve(make_state(), make_config(**SARA_HR), retriever=retriever)
 
-    assert len(retriever.calls) == 1
+    assert len(retriever.calls) == 2  # everything, then the required "employment"
     # The user's own words first, then the planner's query (search_text).
     assert retriever.calls[0]["query"] == f"{USER_MESSAGE} Maya Cohen offer letter"
     # Sara manages someone, so the code that builds the caller marks her a manager.
@@ -125,17 +125,18 @@ def test_topic_with_no_required_collections_still_searches():
 
 
 # THE EXTRA SEARCH ------------------------------------------------------------
-# onboarding_status needs "employment" and "policies"; the first search finds only employment.
+# onboarding_status needs "employment" and "policies". The extra search always runs, on
+# both: a found "employment" chunk may still be the wrong one.
 
-def test_missing_collection_means_exactly_two_searches():
+def test_required_collections_mean_exactly_two_searches():
     retriever = FakeRetriever()
 
     result = retrieve(make_state(intent="onboarding_status"), make_config(**SARA_HR),
                       retriever=retriever)
 
     assert len(retriever.calls) == 2
-    assert retriever.calls[0]["collections"] is None          # first: everything
-    assert retriever.calls[1]["collections"] == ["policies"]  # then: only what's missing
+    assert retriever.calls[0]["collections"] is None                         # everything
+    assert retriever.calls[1]["collections"] == ["employment", "policies"]  # then the required
     assert [c["chunk_id"] for c in result["evidence"]] == [
         OFFER_LETTER.chunk_id, ONBOARDING_POLICY.chunk_id,
     ]

@@ -296,13 +296,6 @@ async def ask_webex(state: AgentState, config: RunnableConfig, webex: WebexPort)
     }
 
 
-def missing_collections(required: list[str], evidence: list[Evidence]) -> list[str]:
-    """The required collections (the plan's required_evidence) the evidence lacks."""
-
-    found = {chunk.collection for chunk in evidence}
-    return [name for name in required if name not in found]
-
-
 def merge_evidence(first: list[Evidence], extra: list[Evidence]) -> list[Evidence]:
     """The first search's chunks, then the extra search's new ones (no duplicates)."""
 
@@ -330,7 +323,8 @@ def search_text(plan: ContextPlan, user_message: str) -> str:
 
 def retrieve(state: AgentState, config: RunnableConfig, retriever: EvidenceRetriever) -> dict:
     """Step 5: search the documents for this turn (no model call); always sets `evidence`.
-    Unknown caller: no search. At most one extra search, for missing required collections."""
+    Unknown caller: no search. A topic with required collections always gets one more
+    search limited to them: one wrong chunk of that kind can't hide the right one."""
 
     caller = caller_from_config(config)
     plan = ContextPlan(**state["plan"])
@@ -340,9 +334,9 @@ def retrieve(state: AgentState, config: RunnableConfig, retriever: EvidenceRetri
     query = search_text(plan, message_text(state["messages"][-1]))
     evidence = retriever.search(query, caller, k=SEARCH_RESULTS)
 
-    missing = missing_collections(plan.required_evidence, evidence)
-    if missing:
-        extra = retriever.search(query, caller, collections=missing)
+    # Onboarding turn 9: a Webex memo counted as "a memo found", so the freeze memo was missed.
+    if plan.required_evidence:
+        extra = retriever.search(query, caller, collections=plan.required_evidence)
         evidence = merge_evidence(evidence, extra)
     return {"evidence": [chunk.model_dump() for chunk in evidence]}
 
