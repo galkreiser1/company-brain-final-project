@@ -117,7 +117,9 @@ class TurnPlan(BaseModel):
     needs_documents: bool = Field(
         description=(
             "True if the answer needs company documents (policies, contracts, offer "
-            "letters, IT articles, memos) that are not already in this conversation"
+            "letters, IT articles, memos) that are not already in this conversation. "
+            "Questions about what someone is eligible for, entitled to or allowed need "
+            "documents, even when a person is named."
         )
     )
     needs_records: bool = Field(
