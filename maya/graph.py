@@ -2,6 +2,7 @@
 Steps: check, distil, plan, authorize, retrieve, select, model, tools/rearm, respond."""
 
 import functools
+import uuid
 from functools import partial
 from typing import Annotated, TypedDict
 
@@ -31,6 +32,7 @@ from maya.planning import (
     build_context_plan,
     fallback_plan,
     respond_messages,
+    has_pasted_material,
     message_text,
     user_messages,
     recent_turns,
@@ -344,10 +346,49 @@ def retrieve(state: AgentState, config: RunnableConfig, retriever: EvidenceRetri
     return {"evidence": [chunk.model_dump() for chunk in evidence]}
 
 
-def select(state: AgentState) -> dict:
-    """Step 6: turn the plan into this turn's loadout (select_tools) and reset `rearmed`."""
+# A question about a person's equipment needs both the task (when) and the inventory (which
+# device). Prompt hints made the model pick one or the other, so code runs both up front.
+EQUIPMENT_WORDS = ("laptop", "monitor", "dock", "headset", "equipment", "device")
+EQUIPMENT_INTENTS = {"equipment_request", "onboarding_status"}
 
-    return {"loadout": select_tools(ContextPlan(**state["plan"])), "rearmed": False}
+
+def equipment_lookups(plan: ContextPlan, caller_id: str | None, user_message: str) -> list[dict]:
+    """Tool calls for both equipment lookups, or none if this isn't a person's equipment question.
+    Not for a pasted thread: its equipment words are someone else's to-do list."""
+
+    person = plan.subject_employee_id or caller_id
+    text = user_message.lower()
+    if (plan.current_intent not in EQUIPMENT_INTENTS or not person
+            or has_pasted_material(user_message)
+            or not any(word in text for word in EQUIPMENT_WORDS)):
+        return []
+    return [
+        {"name": "list_onboarding_tasks", "args": {"employee_id": person},
+         "id": f"equipment-{uuid.uuid4().hex[:8]}"},
+        {"name": "check_asset_inventory", "args": {},
+         "id": f"equipment-{uuid.uuid4().hex[:8]}"},
+    ]
+
+
+def select(state: AgentState, config: RunnableConfig) -> dict:
+    """Step 6: turn the plan into this turn's loadout (select_tools) and reset `rearmed`.
+    For a person's equipment question, also queue both equipment lookups (equipment_lookups)."""
+
+    plan = ContextPlan(**state["plan"])
+    update = {"loadout": select_tools(plan), "rearmed": False}
+    caller = caller_from_config(config)
+    calls = equipment_lookups(plan, caller.caller_id if caller else None,
+                              message_text(state["messages"][-1]))
+    if calls:
+        update["messages"] = [AIMessage(content="", tool_calls=calls)]
+    return update
+
+
+def after_select(state: AgentState) -> str:
+    """Run the queued equipment lookups first, if select added any; otherwise ask the model."""
+
+    last = state["messages"][-1]
+    return "tools" if isinstance(last, AIMessage) and last.tool_calls else "model"
 
 
 def model_with_tools(base_model, tools_by_name: dict, names: list[str],
@@ -509,7 +550,7 @@ def build_graph(tools: list, retriever: EvidenceRetriever, webex: WebexPort):
     graph.add_edge("handoff", END)
     graph.add_edge("webex", END)
     graph.add_edge("retrieve", "select")
-    graph.add_edge("select", "model")
+    graph.add_conditional_edges("select", after_select, {"tools": "tools", "model": "model"})
     graph.add_conditional_edges(
         "model", route, {"tools": "tools", "rearm": "rearm", "respond": "respond"},
     )
