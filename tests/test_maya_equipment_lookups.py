@@ -37,3 +37,32 @@ def test_no_lookups_for_other_topics_or_pasted_threads():
                              "From: Sara\nSign the equipment form.") == []
     assert equipment_lookups(plan_for("onboarding_status", "Maya Cohen"), "E004",
                              "What's on her checklist?") == []
+
+
+# THE ASSETS THE MODEL SEES ---------------------------------------------------
+
+from maya.graph import assets_for  # noqa: E402
+
+ASSETS = [
+    {"asset_id": "A001", "model": "ThinkPad T14", "status": "assigned", "employee_id": "E002",
+     "notes": "Engineering laptop."},
+    {"asset_id": "A003", "model": "Dell Latitude", "status": "assigned", "employee_id": "E010",
+     "notes": "CS laptop."},
+    {"asset_id": "A005", "model": "MacBook Pro 14", "status": "available", "employee_id": None,
+     "notes": "Reserved for Maya Cohen onboarding."},
+    {"asset_id": "A006", "model": "Dell U2723QE", "status": "available", "employee_id": None,
+     "notes": "Remote equipment pool."},
+]
+
+
+def asset_ids(assets: list[dict]) -> list[str]:
+    return [asset["asset_id"] for asset in assets]
+
+
+def test_she_sees_her_reserved_laptop_and_free_devices_never_someone_elses():
+    assert asset_ids(assets_for("E001", "Maya Cohen", ASSETS)) == ["A005", "A006"]
+
+
+def test_an_assigned_device_is_shown_to_its_owner():
+    assert "A003" in asset_ids(assets_for("E010", "Rachel Stein", ASSETS))
+    assert "A001" not in asset_ids(assets_for("E010", "Rachel Stein", ASSETS))

@@ -2,6 +2,7 @@
 Steps: check, distil, plan, authorize, retrieve, select, model, tools/rearm, respond."""
 
 import functools
+import json
 import uuid
 from functools import partial
 from typing import Annotated, TypedDict
@@ -38,7 +39,7 @@ from maya.planning import (
     recent_turns,
 )
 from maya.ports import WebexPort
-from maya.respond import add_sources, enforce_evidence, tool_result_ids
+from maya.respond import add_sources, enforce_evidence, json_values, tool_result_ids
 from maya.retrieval import EvidenceRetriever, authorize_turn
 from maya.schemas import (
     CallerContext,
@@ -388,7 +389,44 @@ def after_select(state: AgentState) -> str:
     """Run the queued equipment lookups first, if select added any; otherwise ask the model."""
 
     last = state["messages"][-1]
-    return "tools" if isinstance(last, AIMessage) and last.tool_calls else "model"
+    return "equipment" if isinstance(last, AIMessage) and last.tool_calls else "model"
+
+
+def assets_for(person_id: str, full_name: str, assets: list[dict]) -> list[dict]:
+    """The assets this person may get: theirs (by id, or named in the note), or free ones.
+    Never someone else's: the whole inventory once led to another employee's laptop."""
+
+    name = full_name.lower()
+    return [
+        asset for asset in assets
+        if asset.get("employee_id") == person_id
+        or (name and name in (asset.get("notes") or "").lower())
+        or (asset.get("status") == "available" and not asset.get("employee_id"))
+    ]
+
+
+def rows_in(message) -> list[dict]:
+    """The rows in a tool result: its JSON values, with lists flattened."""
+
+    rows = []
+    for value in json_values(message_text(message)):
+        rows.extend(value if isinstance(value, list) else [value])
+    return [row for row in rows if isinstance(row, dict)]
+
+
+async def equipment(state: AgentState, tools_by_name: dict, names_by_id: dict[str, str]) -> dict:
+    """Step 6b: run select's equipment lookups; keep only the person's assets (assets_for)."""
+
+    results = []
+    for call in state["messages"][-1].tool_calls:
+        result = await tools_by_name[call["name"]].ainvoke({**call, "type": "tool_call"})
+        if call["name"] == "check_asset_inventory":
+            person = state["messages"][-1].tool_calls[0]["args"]["employee_id"]
+            kept = assets_for(person, names_by_id.get(person, ""), rows_in(result))
+            result = ToolMessage(content=json.dumps(kept), tool_call_id=call["id"],
+                                 name=call["name"])
+        results.append(result)
+    return {"messages": results}
 
 
 def model_with_tools(base_model, tools_by_name: dict, names: list[str],
@@ -529,6 +567,9 @@ def build_graph(tools: list, retriever: EvidenceRetriever, webex: WebexPort):
     graph.add_node("webex", partial(ask_webex, webex=webex))
     graph.add_node("retrieve", partial(retrieve, retriever=retriever))
     graph.add_node("select", select)
+    names_by_id = {employee_id: name for name, employee_id in employee_ids.items()}
+    graph.add_node("equipment", partial(equipment, tools_by_name=tools_by_name,
+                                        names_by_id=names_by_id))
     graph.add_node("model", partial(
         call_model, base_model=base_model, tools_by_name=tools_by_name,
     ))
@@ -550,7 +591,9 @@ def build_graph(tools: list, retriever: EvidenceRetriever, webex: WebexPort):
     graph.add_edge("handoff", END)
     graph.add_edge("webex", END)
     graph.add_edge("retrieve", "select")
-    graph.add_conditional_edges("select", after_select, {"tools": "tools", "model": "model"})
+    graph.add_conditional_edges("select", after_select,
+                                {"equipment": "equipment", "model": "model"})
+    graph.add_edge("equipment", "model")
     graph.add_conditional_edges(
         "model", route, {"tools": "tools", "rearm": "rearm", "respond": "respond"},
     )
