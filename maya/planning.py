@@ -57,6 +57,9 @@ IMPORTANT_POINTERS = (
     # Onboarding session, turn 1: "pull up her record" sometimes left out her id.
     "\n- Whenever an answer is about a specific employee, name them with their employee "
     "id the first time, like \"Maya Cohen (E001)\"."
+    # Onboarding turn 12: the summary for Yael left out Maya's start date.
+    "\n- A summary or write-up about a person starts with their basics: employee id, "
+    "role, start date and location, then what is done, open and blocked."
 )
 
 

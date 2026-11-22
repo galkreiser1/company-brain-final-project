@@ -66,3 +66,26 @@ def test_she_sees_her_reserved_laptop_and_free_devices_never_someone_elses():
 def test_an_assigned_device_is_shown_to_its_owner():
     assert "A003" in asset_ids(assets_for("E010", "Rachel Stein", ASSETS))
     assert "A001" not in asset_ids(assets_for("E010", "Rachel Stein", ASSETS))
+
+
+# THE PLAN FOR AN EQUIPMENT QUESTION ------------------------------------------
+
+from maya.graph import needs_equipment_evidence  # noqa: E402
+
+
+def test_an_equipment_question_always_searches_the_policy():
+    # The planner often decided "no lookup" for "does she get a monitor and a headset?".
+    turn_plan = TurnPlan(current_intent="onboarding_status", needs_documents=False,
+                         needs_records=False, subject_name="Maya Cohen")
+    plan = needs_equipment_evidence(build_context_plan(turn_plan, EMPLOYEE_IDS), "E004",
+                                    "Does she get a monitor and a headset as well?")
+    assert plan.needs_documents and plan.needs_records
+    assert "policies" in plan.required_evidence
+
+
+def test_other_questions_keep_the_planners_choice():
+    turn_plan = TurnPlan(current_intent="onboarding_status", needs_documents=False,
+                         needs_records=False, subject_name="Maya Cohen")
+    plan = needs_equipment_evidence(build_context_plan(turn_plan, EMPLOYEE_IDS), "E004",
+                                    "Remind me which start date I gave you.")
+    assert not plan.needs_documents and not plan.needs_records

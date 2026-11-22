@@ -15,7 +15,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
 
-from maya.config import DATA_DIR, RESPOND_MODEL_ID
+from maya.config import ANSWER_MODEL_ID, DATA_DIR, RESPOND_MODEL_ID
 from maya.ingest import load_employee_ids, load_manager_ids
 from maya.loadout import maya_tools, select_tools
 from maya.memory import (
@@ -27,6 +27,7 @@ from maya.memory import (
 )
 from maya.model import get_model
 from maya.planning import (
+    REQUIRED_COLLECTIONS,
     ContextPlan,
     TurnPlan,
     answer_messages,
@@ -99,7 +100,8 @@ async def distil(state: AgentState, distiller) -> dict:
     }
 
 
-async def plan_turn(state: AgentState, planner, employee_ids: dict[str, str]) -> dict:
+async def plan_turn(state: AgentState, config: RunnableConfig, planner,
+                    employee_ids: dict[str, str]) -> dict:
     """Step 3: ask the planner for this turn's plan; code adds the subject id and collections.
     If the answer isn't a valid TurnPlan, use a fallback plan (topic "other", no subject)."""
 
@@ -107,8 +109,25 @@ async def plan_turn(state: AgentState, planner, employee_ids: dict[str, str]) ->
     turn_plan = result["parsed"]
     if not turn_plan:
         turn_plan = fallback_plan()
-    plan = build_context_plan(turn_plan, employee_ids, message_text(state["messages"][-1]))
-    return {"plan": plan.model_dump()}
+    user_message = message_text(state["messages"][-1])
+    plan = build_context_plan(turn_plan, employee_ids, user_message)
+    caller = caller_from_config(config)
+    return {"plan": needs_equipment_evidence(plan, caller.caller_id if caller else None,
+                                            user_message).model_dump()}
+
+
+def needs_equipment_evidence(plan: ContextPlan, caller_id: str | None,
+                             user_message: str) -> ContextPlan:
+    """A person's equipment question always needs records and documents (the policy).
+    Onboarding turn 6: the planner searched the equipment policy in 4 of 72 runs."""
+
+    if not equipment_lookups(plan, caller_id, user_message):
+        return plan
+    return plan.model_copy(update={
+        "needs_documents": True,
+        "needs_records": True,
+        "required_evidence": REQUIRED_COLLECTIONS.get(plan.current_intent, []),
+    })
 
 
 def caller_from_config(config: RunnableConfig) -> CallerContext | None:
@@ -541,7 +560,7 @@ def build_graph(tools: list, retriever: EvidenceRetriever, webex: WebexPort):
     Only Maya's read tools are kept from `tools` (maya_tools), so no step can see another."""
 
     tools = maya_tools(tools)  # first, so everything below sees only these
-    base_model = get_model()  # tools are attached per turn, in call_model
+    base_model = get_model(ANSWER_MODEL_ID)  # tools are attached per turn, in call_model
     tools_by_name = {tool.name: tool for tool in tools}
     all_tool_names = [tool.name for tool in tools]
     # The planner must reply with a TurnPlan. include_raw=True returns a dict whose
