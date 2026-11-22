@@ -126,7 +126,11 @@ class TurnPlan(BaseModel):
         description=(
             "True if the answer needs database records (employee, onboarding tasks, "
             "tickets, assets, subscription seats) that are not already in this "
-            "conversation"
+            "conversation. Also True when the user asks for the CURRENT state of "
+            "records ('what's still open', 'right now', 'after that'): records change, "
+            "so an earlier lookup may be out of date. False when the user only asks to "
+            "repeat what they told you ('remind me which date I gave you') or to "
+            "summarise or write up what this conversation already established."
         )
     )
     action_confirmed: bool = Field(
