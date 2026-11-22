@@ -59,9 +59,9 @@ The `retrieve` step searches once per turn, as the caller, through the filter ab
 The last step, `respond`, turns the answer into a `MayaReply`: the answer, its citations, and on onboarding turns a checklist (`maya/schemas.py`).
 
 - The model proposes citations; code keeps only those pointing at a chunk or record this conversation has actually seen (`maya/respond.py`).
-- A checklist item left with no real citation becomes `unresolved`. If the model drops an item's citation when it rewrites the checklist on a later turn, the item keeps the citation it had last turn, if still real (`checked_item`).
+- A checklist item left with no real citation becomes `unresolved`. Before that, code tries two fallbacks (`checked_item`): the citation the same item had last turn, if still real; then the latest user message containing all the item's words (`said_by_user`). Sara's pasted email lists Maya's two to-dos; on later turns those items cite that email instead of nothing.
 - **"Blocked" needs a record.** A document can say what someone needs, but only the live data shows it's blocked now. A `blocked` item with no database record behind it becomes `unresolved`, with the reason "…; not confirmed by a record".
-- **A pasted email is a source.** When the user pastes an email or a quoted thread, that message can be cited as `user_message#N`, on that turn only (`pasted_message_id` in `maya/planning.py`). An ordinary question gets no such ID, so it can never back up a claim.
+- **The user's own words are a source, but not a trusted one.** Every user message can be cited as `user_message#N` (`user_messages` in `maya/planning.py`), so an item that came from a pasted email can point at it. It can't confirm a blocker: "blocked" still needs a database record (the rule above).
 - Tests: `tests/test_maya_checklist_citations.py`, `tests/test_maya_pasted_message.py`.
 - This call uses Nova Pro. Nova 2 Lite wrote broken JSON for the nested reply (0 valid out of 8 tries); Nova Pro wrote it 4 out of 4.
 
@@ -79,14 +79,19 @@ The planner decides whether a turn needs database records (`needs_records`). If 
 
 - **The retry must call a tool** (`must_call_tool`, Bedrock's `tool_choice` "any"). Before, a retry could answer again without one: asked "how do I get my software licenses sorted?", Maya answered from a general handbook page instead of the Webex record showing 42 of 40 seats used. Test: `tests/test_maya_rearm.py`.
 - **A pasted email needs no lookup:** a planner rule says a question about what a pasted thread says ("what here is mine to do?") needs no records, so the retry doesn't force a pointless one (`maya/memory.py`).
-- **Someone's own equipment** (`equipment_request`) may read their onboarding tasks, not only the stock: "am I getting a laptop before the 1st?" is answered by the task with the planned date (`maya/loadout.py`).
+- **A person's equipment question gets its lookups from code** (`equipment_lookups`, `needs_equipment_evidence` and the `equipment` step in `maya/graph.py`). When the topic is equipment or onboarding, the message names a device, and the person is known, code runs both `list_onboarding_tasks` (when it's due) and `check_asset_inventory` (which device), and the plan always searches the policies (what they're entitled to). Prompt hints made the model pick one tool or the other, and the planner searched the equipment policy in 4 of 72 runs of "does she get a monitor and a headset?".
+- **Only that person's devices reach the model** (`assets_for`): assets assigned to them or naming them in the note, plus free ones. With the whole inventory, Maya once offered Maya Cohen another employee's ThinkPad.
+- **The model knows who "I" is.** When the turn names nobody else, the answer prompt says "The user is employee E001" (`render_plan` in `maya/planning.py`, from the caller set by code). Without it, "my licenses" made the model guess ids like E007. It's left out when the turn is about someone else, or an HR caller's id gets used for "her checklist".
+- **Planner rules on what needs a lookup** (the `TurnPlan` field descriptions in `maya/planning.py`): questions about what someone is eligible for or entitled to need documents even when a person is named; questions about the current state ("what's still open after that?") need a fresh records lookup, while reminders and summaries of what was said don't.
 - The step limit is 16 (`RECURSION_LIMIT`): the retry path is longer, and 12 crashed a turn that needed a second tool.
 
 **Answer rules** added to Maya's instructions (`IMPORTANT_POINTERS` in `maya/planning.py`), each with a comment naming the mistake it fixes:
 
 - Name the document an answer comes from; never write as if from a document that wasn't retrieved (asked what "the manager's guide" says, Maya now says she has no access to it).
 - For a pasted thread, list only the user's own items, not other people's.
-- When the user's own rule and a document's rule both apply, give the document's exact rule as the reason (the onboarding session's turn 9 now cites the memo's USD 7,500 threshold in 3 of 4 runs, up from 1 of 4).
+- When the user's own rule and a document's rule both apply, give the document's exact rule as the reason. The plan also labels the user's rules as "their words" and says a document's exact rule wins (`render_plan`).
+- Name an employee with their id the first time ("Maya Cohen (E001)").
+- A summary or write-up about a person starts with their id, role, start date and location.
 
 ## The Webex handoff (S2 turn 10)
 
@@ -100,7 +105,7 @@ Maya never writes to a system. When the user confirms a Webex access request ("g
 
 ## Webex: IT access (Milestone 4)
 
-Webex is the IT scope of the same agent. Maya's plan step stays the only router: a Webex access or ticket question that mentions Webex goes to a `webex` node (`is_webex_question` in `maya/graph.py`), and a confirmed go-ahead goes through the handoff above. Both call `run_webex()`. The design and its decisions are in `docs/webex-design.md`.
+Webex is the IT scope of the same agent. Maya's plan step stays the only router: a Webex access or ticket question that mentions Webex goes to a `webex` node (`is_webex_question` in `maya/graph.py`). A "ticket" question must also contain a ticket word (`TICKET_WORDS`): the planner once labelled "is a Webex seat available?" a ticket question, and Webex brought back a closed ticket. Seat questions stay with Maya. A confirmed go-ahead goes through the handoff above. Both the `webex` node and the handoff call `run_webex()`. The design and its decisions are in `docs/webex-design.md`.
 
 The Webex graph (`webex/graph.py`) is plain code except for the reply's wording:
 
@@ -124,9 +129,23 @@ Proof of the durable behaviour (unit tests in `tests/test_webex_steps.py`, no se
 `python -m evals.run_maya` sends the five Maya items of `data/EVALUATION-INPUTS.yaml` (20 turns) through the agent and checks each turn against `data/GOLDEN-DATASETS.json` (`evals/maya_checks.py`).
 
 - **Binding fields fail the turn; illustrative ones only warn.** The golden file's own notes split its fields: required facts, forbidden facts, forbidden tools, forbidden and expected sources, and whether a lookup was needed are binding; the topic label, tool names and tool arguments describe the course's reference build and are expected to differ. A missed illustrative field prints as a warning (⚠) and is counted in the run record, but doesn't fail the turn. Our own checks (citations, never "granted", the closed tangent, the turn-10 replay) also fail the turn. Test: `tests/test_maya_checks.py` pins which fields can never become warnings.
-- **Results** (one full run varies by about 2 turns): 13-14 of 20 turns pass. Known misses: the promotion answer usually drops the cycle dates (April 1 / October 1) although it cites the section that has them; the laptop turn passes when Maya reads the onboarding task (1 of 3 runs).
+- **Results** (runs vary, so each group was run several times): on 2026-11-22, the onboarding session passed 36 of 36 turns over 3 runs (fresh database each), the quick questions 6 of 6, and Maya's own session 8 of 10 (both misses are the promotion dates below). Before the fixes listed in this README, a full run passed 13-14 of 20.
 - **Known limitation: promotion cycle dates** (Maya's own session, turn 1). Search always finds and cites `handbook/making-a-career.md#3`, which has the dates; the answer includes them in about 1 of 3 runs. Prompt fixes were tried (a longer sentence limit, a "say when it happens" rule, a planner field listing what to cover) and none clearly helped, so they were reverted. A code check that forces a rewrite would fix this one turn but was left out as over-fitting to the golden keywords.
 - **Known limitation: the USD 7,500 Finance threshold** (onboarding session, turn 9). Search now puts `internal_memos/saas_renewal_freeze_q3.md#0` among the sources every time, usually first, yet the answer often repeats the user's turn-1 wording ("the freeze applies to any cost") instead of the memo's threshold; it passed between 1 and 5 of 5 runs across batches. The prompt already tells Maya that a document's exact rule wins over the user's words (`IMPORTANT_POINTERS` and `render_plan` in `maya/planning.py`). Like the promotion dates, the answer step drops a precise fact that is in its context.
+
+## Which model writes Maya's answers
+
+Bedrock is fixed by the spec, with Nova 2 Lite as the default. The answer step's model is a setting (`ANSWER_MODEL_ID` in `maya/config.py`, env `BEDROCK_ANSWER_MODEL_ID`), so other Bedrock models were tried on the same 40 Maya turns (quick questions and Maya's own session twice, the onboarding session twice). US East on-demand prices per 1M tokens, from AWS's price list:
+
+| Answer model | Price (in / out) | Turns passed |
+|---|---|---|
+| Nova 2 Lite (kept) | $0.33 / $2.75 | 38 of 40 |
+| DeepSeek V3.2 | $0.62 / $1.85 | 35 of 40 |
+| MiniMax M2.5 | $0.30 / $1.20 | 34 of 40 |
+| Mistral Large 3 | $0.50 / $1.50 | 28 of 40 (crashed on equipment turns) |
+| Nova Pro | $0.80 / $3.20 | worse on the onboarding session (26 of 36) |
+
+Kimi K2.5 can't run Maya: it doesn't support the forced tool call the retry uses. The planner and distiller use Nova 2 Lite; the structured reply uses Nova Pro (above).
 
 ## Tracing (Langfuse)
 
