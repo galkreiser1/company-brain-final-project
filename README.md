@@ -157,6 +157,8 @@ Langfuse records each run as a **trace**: a tree of steps (graph nodes, tool cal
 
 Each runner prints the trace link of every message. Tests turn tracing off (`tests/conftest.py`).
 
+**Where the traces are.** Langfuse Cloud (EU, `https://cloud.langfuse.com`), organization `ai-engineer-course`, project `ai-engineer-final-project`. The first project (`novaops`, organization `ai-engineering-course`) reached the free tier's 50,000-event limit on 2026-11-27 after many development runs (one Maya turn is about 48 events). The judges, the "Webex scoring" dashboard and a fresh Webex scoring run were recreated in the new project; the Lesson 11 history (Nov 11-22) stays in the old one. Development runs now set `LANGFUSE_TRACING_ENABLED=false`.
+
 ## Scoring Webex (Lesson 11 homework, Milestone 2)
 
 - **The answer key:** `evals/webex_cases.json`, five cases: the happy path (HR files, the manager approves, Webex files once), the seat-limit block, reusing Rachel's T001/AR001, an approval not given yet, and a refusal. Each turn lists expected and forbidden tools, required facts, argument checks and the expected status.
@@ -194,9 +196,9 @@ Before: `turn_pass` 1/7. After: 6/7, judges mostly 1.0 (a few 0.9s on how the ne
 
 The Langfuse dashboard "Webex scoring" holds:
 
-- **turn_pass by Webex case** (built by hand in the UI): the share of each case's turns that passed every check.
+- **turn_pass by Webex case** (built by hand in the UI: Scores Boolean view, average value, score name `turn_pass`, broken down by tags, horizontal bars): the share of each case's turns that passed every check.
 - **Checks vs judges, per turn** (`evals/build_dashboard.py`): code checks (`fact_recall`, `turn_score`) next to the judges, per turn. A turn where they differ is one to open: WX-04 turn 2 has `turn_score` 0.72 and `webex_faithfulness` 0.98. Averages cover every scoring run in the dashboard's date range.
-- **turn_pass over time** (`evals/build_dashboard.py`): the pass rate per day, so a change that moves it shows up (Nov 11: 0.06 before the fixes; Nov 12: 0.55, a mix of runs before and after them).
+- **turn_pass over time** (`evals/build_dashboard.py`): the pass rate per day, so a change that moves it shows up (in the first project: Nov 11: 0.06 before the fixes; Nov 12: 0.55, a mix of runs before and after them).
 
 The script's arguments are the UI form's fields (view, metric, filters, breakdown, chart type); rerunning it updates the charts instead of adding new ones.
 
