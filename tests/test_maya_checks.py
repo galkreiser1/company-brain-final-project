@@ -49,3 +49,23 @@ def test_a_forbidden_source_still_fails():
     turn = {"forbidden_sources": ["manager_playbook/promotion.md"]}
     [(label, passed)] = check_sources(turn, ["manager_playbook/promotion.md#2"])
     assert not passed and not is_warning(label)
+
+
+# THE CLOSED TANGENT ------------------------------------------------------------
+
+from evals.maya_checks import check_tangent  # noqa: E402
+
+
+def tangent_passed(answer: str) -> bool:
+    label, passed = check_tangent(12, answer, None, [])[0]  # "tangent closed (found …)"
+    return passed
+
+
+def test_mayas_own_task_id_is_not_rachels_ticket():
+    # "OT001" holds the letters "t001"; only the whole id T001 is Rachel's ticket.
+    assert tangent_passed("Completed: HR setup (OT001). Pending: IT setup (OT002).")
+
+
+def test_rachels_ticket_or_name_still_fails():
+    assert not tangent_passed("Ticket T001 is still open.")
+    assert not tangent_passed("Rachel's login issue is with IT.")

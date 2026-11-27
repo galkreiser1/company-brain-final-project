@@ -1,6 +1,8 @@
 """The Maya checks: grade one turn's result against the golden dataset (used by run_maya.py).
 Each check returns (label, passed) pairs; a check with no golden expectation is skipped."""
 
+import re
+
 from maya.loadout import DOCUMENT_TOOLS, MAYA_READ_TOOLS
 from maya.ports import FakeWebexPort
 
@@ -180,7 +182,8 @@ def check_tangent(number: int, answer: str, checklist: dict | None,
     checks = []
     if number >= TANGENT_CLOSED_FROM:
         text = answer.lower() + " " + checklist_text(checklist)
-        found = [word for word in TANGENT_WORDS if word in text]
+        # Whole words only: Maya's own task "OT001" contains "t001" but isn't Rachel's ticket.
+        found = [word for word in TANGENT_WORDS if re.search(rf"\b{word}\b", text)]
         checks.append(("tangent closed" + (f" (found {', '.join(found)})" if found else ""),
                        not found))
     if number >= TICKETS_CLOSED_FROM:
