@@ -1,6 +1,7 @@
 """The Webex runner: send the Webex evaluation inputs through Maya and check each.
 Needs the MCP server on a fresh DB (server.reset_db). Run: `python -m evals.run_webex`."""
 
+import argparse
 import asyncio
 import json
 import sqlite3
@@ -10,9 +11,11 @@ import yaml
 from langchain_core.messages import HumanMessage
 from langfuse import get_client
 
-from evals.run_maya import describe_checks, describe_tool_call, load_tools, one_line, turn_route
+from evals.run_maya import (describe_checks, describe_tool_call, latest_turn_start, load_tools,
+                            one_line, turn_route)
 from evals.webex_checks import COUNTED_TABLES, EXPECTED, check_input
-from evals.tracing import RUN_STAMP, finish_turn, require_langfuse, traced_turn, turn_status
+from evals.tracing import (RUN_STAMP, finish_turn, require_langfuse, traced_turn, turn_outcome,
+                           turn_status)
 from evals.webex_recording import RecordingWebexPort, real_webex_port
 from maya.config import REPO_ROOT
 from maya.graph import REFUSAL, build_graph
@@ -68,7 +71,7 @@ async def run_case(graph, webex: RecordingWebexPort, case: dict) -> dict:
         outcome = await run_and_check(graph, webex, case)
         # The trace's output is the answer; the metadata is what a reviewer reads first.
         outcome["trace_url"] = finish_turn(root, outcome["answer"], {
-            "status": outcome["status"], "route": outcome["route"],
+            "status": outcome["status"], "outcome": outcome["outcome"], "route": outcome["route"],
             "passed": passed(outcome), "rows_added": outcome["rows_added"],
         })
     return outcome
@@ -101,8 +104,11 @@ async def run_and_check(graph, webex: RecordingWebexPort, case: dict) -> dict:
         "citations": sorted({c.get("record_id") or c.get("chunk_id") or c.get("source")
                              for c in reply.get("citations", [])}),
         "handoff_results": handoff_results,
+        "tool_calls": [call for message in result["messages"][latest_turn_start(result["messages"]):]
+                       for call in getattr(message, "tool_calls", None) or []],  # Maya's own
         "webex_tool_calls": webex.tool_calls[first_tool:],
-        "status": turn_status(answer == REFUSAL, webex.results[first_result:]),
+        "status": turn_status(webex.results[first_result:]),
+        "outcome": turn_outcome(answer == REFUSAL, webex.results[first_result:]),
         "rows_added": {table: after[table] - before[table] for table in COUNTED_TABLES},
         "error": None,
     }
@@ -116,9 +122,10 @@ async def run_case_safely(graph, webex: RecordingWebexPort, case: dict) -> dict:
     try:
         return await run_case(graph, webex, case)
     except Exception as error:
-        return {"answer": "", "intent": "?", "route": "?", "status": "error",
+        return {"answer": "", "intent": "?", "route": "?", "status": "failed",
+                "outcome": "error",
                 "citations": [], "handoff_results": [], "trace_url": None,
-                "webex_tool_calls": [], "rows_added": {}, "error": f"{type(error).__name__}: {error}",
+                "tool_calls": [], "webex_tool_calls": [], "rows_added": {}, "error": f"{type(error).__name__}: {error}",
                 "checks": [("finished without error", False)]}
 
 
@@ -147,6 +154,7 @@ def print_case(case: dict, outcome: dict) -> None:
           f"{one_line(case['message'], 70, count_dropped=False)}")
     print(f"  route:  {outcome['route']} · status {outcome['status']} · intent {outcome['intent']} "
           f"· rows added: {rows}")
+    print(f"  maya tools: {', '.join(c['name'] for c in outcome['tool_calls']) or '(none)'}")
     print(f"  webex tools: {webex_tools}")
     print(f"  cites:  {', '.join(outcome['citations']) or '(none)'}")
     print(f"  checks: {describe_checks(outcome['checks'])}")
@@ -163,6 +171,8 @@ def log_case(case: dict, outcome: dict) -> str:
              f"{case['caller']['group']})", "MESSAGE", case["message"],
              f"ROUTE    {outcome['route']} (intent {outcome['intent']}, status {outcome['status']})",
              f"TRACE    {outcome['trace_url'] or '(none)'}",
+             "MAYA TOOLS " + ("\n  ".join(describe_tool_call(c) for c in outcome["tool_calls"])
+                              or "(none)"),
              "WEBEX TOOLS " + ("\n  ".join(describe_tool_call(c) for c in outcome["webex_tool_calls"])
                                or "(none)"),
              f"HANDOFFS {outcome['handoff_results'] or '(none)'}",
@@ -189,12 +199,12 @@ def save_run(cases: list[dict], outcomes: list[dict]):
     return path
 
 
-async def main() -> int:
+async def main(only_items: list[str] | None = None) -> int:
     """Run every case, save the record, and return the exit code: 1 if anything failed."""
 
     require_langfuse()
     tools = await load_tools()
-    cases = load_cases()
+    cases = [c for c in load_cases() if not only_items or c["id"] in only_items]
     print(f"Webex runner: {len(cases)} messages from {EVALUATION_INPUTS.relative_to(REPO_ROOT)} · "
           f"rows now: {count_rows()} · Langfuse run {RUN_STAMP}")
     outcomes = []
@@ -222,7 +232,10 @@ async def main() -> int:
 
 
 if __name__ == "__main__":
-    exit_code = asyncio.run(main())
+    parser = argparse.ArgumentParser(description="Run the Webex evaluation inputs.")
+    parser.add_argument("--item", choices=sorted({case["id"] for case in load_cases()}),
+                        action="append", help="run only this item (repeatable), e.g. W-S-01")
+    exit_code = asyncio.run(main(parser.parse_args().item))
     # Langfuse sends traces in batches from a background thread. Flush before exiting,
     # or the last ones are lost.
     get_client().flush()

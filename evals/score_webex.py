@@ -14,7 +14,7 @@ from evals.run_maya import load_tools, one_line
 from evals.tracing import RUN_STAMP, finish_turn, langfuse, require_langfuse, traced_turn, turn_status
 from evals.webex_recording import RecordingWebexPort, real_webex_port
 from maya.config import REPO_ROOT
-from maya.graph import REFUSAL, build_graph
+from maya.graph import build_graph
 from maya.retrieval import OpenSearchRetriever
 from server.db import DB_PATH
 from webex.graph import traced_run_config
@@ -76,7 +76,7 @@ async def send_message(graph, case: dict, turn: dict, webex: RecordingWebexPort)
     result = await graph.ainvoke({"messages": [HumanMessage(turn["user"])]}, config=config)
     answer = (result.get("reply") or {}).get("answer", "")
     return {"answer": answer,
-            "status": turn_status(answer == REFUSAL, webex.results[first_result:])}
+            "status": turn_status(webex.results[first_result:])}
 
 
 async def approve_and_resume(turn: dict, webex: RecordingWebexPort, waiting: str) -> dict:
@@ -84,7 +84,7 @@ async def approve_and_resume(turn: dict, webex: RecordingWebexPort, waiting: str
     The decision is the human's, so it goes through the unrecorded toolbox."""
     decision = turn["approve"]
     if not waiting:  # the turn before didn't pause on an approval: nothing to decide
-        return {"answer": "", "status": "no paused run"}
+        return {"answer": "", "status": "failed"}
     [row] = await webex.toolbox.toolbox.call(
         "record_approval_decision", approval_id=waiting, approver_id=decision["approver_id"],
         decision=decision["decision"], reason="Decided in the Webex scoring run.",

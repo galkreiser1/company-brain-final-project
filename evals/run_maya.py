@@ -26,7 +26,8 @@ import yaml
 
 from evals.maya_checks import (check_handoff, check_homework_rules, check_sources, check_turn,
                                is_warning, turn_handoffs)
-from evals.tracing import RUN_STAMP, finish_turn, require_langfuse, traced_turn, turn_status
+from evals.tracing import (RUN_STAMP, finish_turn, require_langfuse, traced_turn, turn_outcome,
+                           turn_status)
 from evals.webex_recording import RecordingWebexPort, real_webex_port
 
 
@@ -95,7 +96,7 @@ def quick_question_turn(case: dict) -> dict:
             "expected_sources": case["expected_sources"]}
 
 
-def load_items(groups: list[str]) -> list[dict]:
+def load_items(groups: list[str], only_items: list[str] | None = None) -> list[dict]:
     """The Maya items to run: caller and messages from EVALUATION-INPUTS.yaml, each turn's
     expectations from GOLDEN-DATASETS.json. Stops if the two files' messages differ."""
 
@@ -108,7 +109,7 @@ def load_items(groups: list[str]) -> list[dict]:
 
     items = []
     for item_id, golden_id, plain, group in ITEMS:
-        if group not in groups:
+        if group not in groups or (only_items and item_id not in only_items):
             continue
         given = inputs[item_id]
         messages = [t["message"] for t in given["turns"]] if "turns" in given else [given["message"]]
@@ -301,7 +302,8 @@ async def run_traced_turn(graph, config: dict, recorder: ModelCallRecorder, numb
         refused = outcome["answer"] == REFUSAL
         results = webex.results[first_result:]
         outcome["trace_url"] = finish_turn(root, outcome["answer"], {
-            "status": "error" if outcome["error"] else turn_status(refused, results),
+            "status": "failed" if outcome["error"] else turn_status(results),
+            "outcome": "error" if outcome["error"] else turn_outcome(refused, results),
             "caller_group": item["caller_group"],
             "route": outcome["route"],
             "intent": (outcome.get("plan") or {}).get("current_intent"),
@@ -747,35 +749,40 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run the Maya evaluation items.")
     parser.add_argument("--only", choices=GROUPS, action="append",
                         help="run only this group (repeatable): quick, own, onboarding")
+    parser.add_argument("--item", choices=[item[0] for item in ITEMS], action="append",
+                        help="run only this item (repeatable), e.g. M-S-01")
     parser.add_argument("--turns", type=int, metavar="N",
                         help="run only each session's first N turns (a quick run)")
     return parser.parse_args()
 
 
 async def replay_handoff_turn(graph, config: dict, turn: dict, webex: RecordingWebexPort,
-                              handoffs_before: int) -> bool:
-    """Resend the handoff turn's message on the same thread; passes if nothing new is sent."""
+                              handoffs_before: int) -> tuple[bool, str, str]:
+    """Resend the handoff turn's message on the same thread; passes if nothing new is sent.
+    Returns (passed, answer, status); the status is the saved handoff's, as the answer repeats it."""
 
     try:
         result = await graph.ainvoke({"messages": [HumanMessage(turn["user"])]}, config=config)
     except Exception as error:
         print(f"replay turn {HANDOFF_TURN}: FAIL · {type(error).__name__}: {error}")
-        return False
+        return False, "", "failed"
     answer = (result.get("reply") or {}).get("answer", "")
     sent = len(webex.calls) - handoffs_before
     passed = sent == 1 and "pending" in answer.lower()
     print(f"replay turn {HANDOFF_TURN}: {sent} handoff call(s) in this session · "
           f"{'PASS' if passed else 'FAIL'} · {one_line(answer, 90, count_dropped=False)}")
-    return passed
+    saved = list((result.get("handoffs") or {}).values())
+    return passed, answer, saved[-1]["status"] if saved else "completed"
 
 
-async def main(groups: list[str], turn_limit: int | None) -> int:
+async def main(groups: list[str], turn_limit: int | None,
+               only_items: list[str] | None = None) -> int:
     """Run the items, save the record, and return the exit code: 1 if anything failed."""
 
     require_langfuse()
     tools = await load_tools()
     retriever = RecordingRetriever(OpenSearchRetriever())
-    items = load_items(groups)
+    items = load_items(groups, only_items)
     # The real Webex workflow, recorded. Its own searches use the plain retriever, so
     # `retriever.searches` stays Maya's only.
     async with real_webex_port(tools, OpenSearchRetriever()) as webex:
@@ -852,15 +859,16 @@ async def run_item(graph, recorder: ModelCallRecorder, item: dict, retriever: Re
             conversation=item["thread_id"], user_id=item["caller_id"], tags=trace_tags(item),
             metadata={"case_id": item["id"], "turn": f"{HANDOFF_TURN}-replay"},
         ) as root:
-            run["replay_passed"] = await replay_handoff_turn(graph, config, replay, webex,
-                                                             handoffs_before)
-            print(f"  trace: {finish_turn(root, '', {'passed': run['replay_passed']})}")
+            run["replay_passed"], answer, status = await replay_handoff_turn(
+                graph, config, replay, webex, handoffs_before)
+            url = finish_turn(root, answer, {"status": status, "passed": run["replay_passed"]})
+            print(f"  trace: {url}")
     return run
 
 
 if __name__ == "__main__":
     args = parse_args()
-    exit_code = asyncio.run(main(args.only or list(GROUPS), args.turns))
+    exit_code = asyncio.run(main(args.only or list(GROUPS), args.turns, args.item))
     # Langfuse sends traces in batches from a background thread. Flush before exiting,
     # or the last ones are lost.
     get_client().flush()

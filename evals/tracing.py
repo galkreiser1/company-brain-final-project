@@ -42,8 +42,14 @@ def finish_turn(root, answer: str, metadata: dict) -> str | None:
     return langfuse.get_trace_url()
 
 
-def turn_status(refused: bool, webex_results: list) -> str:
-    """The turn's outcome in one word: Webex's own status if Webex ran, else Maya's."""
+def turn_status(webex_results: list) -> str:
+    """Where the turn got to, in the spec's words (completed, blocked, pending, needs_human,
+    failed): Webex's own status if Webex ran; a Maya answer or refusal is completed."""
+    return webex_results[-1].status if webex_results else "completed"
+
+
+def turn_outcome(refused: bool, webex_results: list) -> str:
+    """What the user got, kept apart from the status: "webex", "refused" or "answered"."""
     if webex_results:
-        return webex_results[-1].status
+        return "webex"
     return "refused" if refused else "answered"
