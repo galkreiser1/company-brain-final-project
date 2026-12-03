@@ -7,7 +7,9 @@ import uuid
 from functools import partial
 from typing import Annotated, TypedDict
 
-from langchain_core.messages import AIMessage, RemoveMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage, HumanMessage, RemoveMessage, SystemMessage, ToolMessage,
+)
 from langchain_core.runnables import RunnableConfig
 from langfuse.langchain import CallbackHandler
 from langgraph.checkpoint.memory import InMemorySaver
@@ -17,7 +19,7 @@ from langgraph.prebuilt import ToolNode
 
 from maya.config import ANSWER_MODEL_ID, DATA_DIR, RESPOND_MODEL_ID
 from maya.ingest import load_employee_ids, load_manager_ids
-from maya.loadout import maya_tools, select_tools
+from maya.loadout import TEAM_TOOL, maya_tools, select_tools, team_tool
 from maya.memory import (
     ConversationMemory,
     distiller_messages,
@@ -28,7 +30,9 @@ from maya.memory import (
 from maya.model import get_model
 from maya.planning import (
     REQUIRED_COLLECTIONS,
+    KIND_PROMPT,
     ContextPlan,
+    MessageKind,
     TurnPlan,
     answer_messages,
     build_context_plan,
@@ -101,8 +105,9 @@ async def distil(state: AgentState, distiller) -> dict:
 
 
 async def plan_turn(state: AgentState, config: RunnableConfig, planner,
-                    employee_ids: dict[str, str]) -> dict:
+                    employee_ids: dict[str, str], kind_model) -> dict:
     """Step 3: ask the planner for this turn's plan; code adds the subject id and collections.
+    Where it could change the route, also ask for the message's kind (kind_matters).
     If the answer isn't a valid TurnPlan, use a fallback plan (topic "other", no subject)."""
 
     result = await planner.ainvoke(planner_messages(state))
@@ -112,8 +117,21 @@ async def plan_turn(state: AgentState, config: RunnableConfig, planner,
     user_message = message_text(state["messages"][-1])
     plan = build_context_plan(turn_plan, employee_ids, user_message)
     caller = caller_from_config(config)
+    if kind_matters(plan, caller, user_message):
+        answer = await kind_model.ainvoke([SystemMessage(KIND_PROMPT), HumanMessage(user_message)])
+        if answer["parsed"]:
+            plan = plan.model_copy(update={"kind": answer["parsed"].kind})
     return {"plan": needs_equipment_evidence(plan, caller.caller_id if caller else None,
                                             user_message).model_dump()}
+
+
+def kind_matters(plan: ContextPlan, caller: CallerContext | None, user_message: str) -> bool:
+    """True if the message's kind could change this turn: it's on its way to Webex (which can't
+    draft text or answer for a team), or a manager named nobody (it may be about their team)."""
+
+    if caller is None or plan.action_confirmed:
+        return False
+    return is_webex_question(plan, user_message) or (caller.is_manager and not plan.subject_name)
 
 
 def needs_equipment_evidence(plan: ContextPlan, caller_id: str | None,
@@ -202,6 +220,8 @@ def is_webex_question(plan: ContextPlan, user_message: str) -> bool:
     return (
         plan.current_intent in WEBEX_INTENTS
         and "webex" in text
+        # Webex reports on one person's request: it can't draft a sentence or answer for a team.
+        and plan.kind == "other"
         and (plan.current_intent != "ticket_status" or mentions_ticket)
         and not names_unknown_person
     )
@@ -389,8 +409,9 @@ def select(state: AgentState, config: RunnableConfig) -> dict:
     For a person's equipment question, also queue both equipment lookups (equipment_lookups)."""
 
     plan = ContextPlan(**state["plan"])
-    update = {"loadout": select_tools(plan), "rearmed": False}
     caller = caller_from_config(config)
+    is_manager = caller is not None and caller.is_manager
+    update = {"loadout": select_tools(plan, is_manager), "rearmed": False}
     calls = equipment_lookups(plan, caller.caller_id if caller else None,
                               message_text(state["messages"][-1]))
     if calls:
@@ -481,11 +502,12 @@ def used_tool_this_turn(messages: list) -> bool:
 
 
 def lookup_was_missed(state: AgentState) -> bool:
-    """True if the plan needed records, no tool ran, and we haven't retried yet."""
+    """True if the plan needed records, no tool ran, and we haven't retried yet.
+    A team question always needs them, whatever the planner said."""
 
     plan = ContextPlan(**state["plan"])
     return (
-        plan.needs_records
+        (plan.needs_records or TEAM_TOOL in state["loadout"])
         and not state["rearmed"]
         and not used_tool_this_turn(state["messages"])
     )
@@ -503,11 +525,12 @@ def route(state: AgentState) -> str:
 
 def rearm(state: AgentState, all_tool_names: list[str]) -> dict:
     """Step 9b: retry once with every read tool, deleting the answer written without a lookup.
+    (A team question keeps just the team tool: the others can't answer it.)
     Sets `rearmed` so route() won't come here twice."""
 
     unseen_answer = state["messages"][-1]
     return {
-        "loadout": all_tool_names,
+        "loadout": [TEAM_TOOL] if TEAM_TOOL in state.get("loadout", []) else all_tool_names,
         "rearmed": True,
         "messages": [RemoveMessage(id=unseen_answer.id)],  # delete by id, don't append
     }
@@ -559,13 +582,16 @@ def build_graph(tools: list, retriever: EvidenceRetriever, webex: WebexPort):
     """Create the models, then connect the steps into a graph.
     Only Maya's read tools are kept from `tools` (maya_tools), so no step can see another."""
 
+    own_team = team_tool(tools)
     tools = maya_tools(tools)  # first, so everything below sees only these
     base_model = get_model(ANSWER_MODEL_ID)  # tools are attached per turn, in call_model
+    all_tool_names = [tool.name for tool in tools]  # the retry's tools: not the team tool
+    tools = tools + own_team
     tools_by_name = {tool.name: tool for tool in tools}
-    all_tool_names = [tool.name for tool in tools]
     # The planner must reply with a TurnPlan. include_raw=True returns a dict whose
     # "parsed" is None when the reply can't be read as one, instead of raising an error.
     planner = get_model().with_structured_output(TurnPlan, include_raw=True)
+    kind_model = get_model().with_structured_output(MessageKind, include_raw=True)
     # {full name: employee id}, read once here, to fill each plan's subject_employee_id.
     employee_ids = load_employee_ids(DATA_DIR)
     distiller = get_model().with_structured_output(ConversationMemory, include_raw=True)
@@ -574,7 +600,8 @@ def build_graph(tools: list, retriever: EvidenceRetriever, webex: WebexPort):
 
     graph = StateGraph(AgentState)
     graph.add_node("distil", partial(distil, distiller=distiller))
-    graph.add_node("plan", partial(plan_turn, planner=planner, employee_ids=employee_ids))
+    graph.add_node("plan", partial(plan_turn, planner=planner, employee_ids=employee_ids,
+                                   kind_model=kind_model))
     graph.add_node("deny", deny)
     graph.add_node("handoff", partial(handoff, webex=webex))
     graph.add_node("webex", partial(ask_webex, webex=webex))

@@ -28,7 +28,7 @@ Model answers vary between runs, so a rerun gives slightly different numbers.
 
 - The rule is a filter inside the OpenSearch k-NN query (`access_filter`), so a chunk the caller may not see is never even a candidate: a restricted chunk never reaches the reranker or the model, so there is nothing to refuse after the fact. A second check in Python (`may_read`) drops anything the filter missed (`maya/retrieval.py`).
 - It fails closed: a missing or unknown audience is hidden from everyone, a front matter declaring an unknown audience is skipped at ingest, and a caller is a manager only if the database says so (`CallerContext.is_manager`, set by `caller_from_config` in `maya/graph.py`, never from the run's settings or a message).
-- Being someone's manager gives no access to their files. Yael Romano (E018) manages Maya Cohen (E001) but is not in HR, so she can't see Maya's employment files (she can read the manager playbook).
+- Being someone's manager gives no access to their files. Yael Romano (E018) manages Maya Cohen (E001) but is not in HR, so she can't see Maya's employment files (she can read the manager playbook). The one thing a manager can see about their direct reports is software access, through the team tool (see "Tools").
 - Tests: `tests/test_maya_permissions.py` (the rules, the ingest labels, and against the real index: a non-manager's candidates never include a playbook chunk, a manager's do).
 
 **Questions about a person** (the `authorize` step, which runs right after the plan):
@@ -67,7 +67,9 @@ The last step, `respond`, turns the answer into a `MayaReply`: the answer, its c
 
 ## Tools: database reads only
 
-Maya loads 5 of the MCP server's 14 tools: `get_employee`, `list_onboarding_tasks`, `check_asset_inventory`, `check_software_subscription` and `list_employee_tickets` (an allowlist in `maya/loadout.py`).
+Maya loads 5 of the MCP server's 15 tools for everyone: `get_employee`, `list_onboarding_tasks`, `check_asset_inventory`, `check_software_subscription` and `list_employee_tickets` (an allowlist in `maya/loadout.py`). Managers get one more, only for questions about their own team.
+
+- **The team tool** (`list_team_software_access`, `server/db.py`) is the missing capability behind "Which of my team members has a Webex seat?" (`W-I-02`). The database counts seats but never links one to a person, and "allowed by role" looks like the answer but isn't. The tool says outright that seat holders aren't recorded, then returns what is recorded for each direct report: allowed by role or not, access requests, and onboarding tasks. The model only names the software; code supplies the manager's id from the run's settings (`team_tool` in `maya/loadout.py`), so it can't be pointed at another team. Tests: `tests/test_maya_team_and_drafts.py`.
 
 - **The write tool** (`create_access_request`) is never loaded, so no fallback can expose it.
 - **The 4 document tools** (`search_hr_documents`, `search_knowledge_base`, `list_policies`, `get_policy`) are never loaded either. They return any document to anyone. Documents come only from Maya's own OpenSearch search, which filters by who is asking.
@@ -105,7 +107,7 @@ Maya never writes to a system. When the user confirms a Webex access request ("g
 
 ## Webex: IT access (Milestone 4)
 
-Webex is the IT scope of the same agent. Maya's plan step stays the only router: a Webex access or ticket question that mentions Webex goes to a `webex` node (`is_webex_question` in `maya/graph.py`). A "ticket" question must also contain a ticket word (`TICKET_WORDS`): the planner once labelled "is a Webex seat available?" a ticket question, and Webex brought back a closed ticket. Seat questions stay with Maya. A confirmed go-ahead goes through the handoff above. Both the `webex` node and the handoff call `run_webex()`. The design and its decisions are in `docs/webex-design.md`.
+Webex is the IT scope of the same agent. Maya's plan step stays the only router: a Webex access or ticket question that mentions Webex goes to a `webex` node (`is_webex_question` in `maya/graph.py`). A "ticket" question must also contain a ticket word (`TICKET_WORDS`): the planner once labelled "is a Webex seat available?" a ticket question, and Webex brought back a closed ticket. Seat questions stay with Maya. So do two kinds of message Webex can't answer, because it only reports on one person's request: "write me one sentence on why Rachel needs Webex" and questions about a manager's team. A small model call (`MessageKind` in `maya/planning.py`) tells them apart, made only when a message is about to go to Webex or a manager named nobody (`kind_matters` in `maya/graph.py`). It's separate from the planner because adding these fields to the planner's own schema made it misread who a message is about. A confirmed go-ahead goes through the handoff above; if the planner misses the person, code takes the one employee the message names (`only_employee_named`). Both the `webex` node and the handoff call `run_webex()`. The design and its decisions are in `docs/webex-design.md`.
 
 The Webex graph (`webex/graph.py`) is plain code except for the reply's wording:
 
@@ -152,7 +154,7 @@ Kimi K2.5 can't run Maya: it doesn't support the forced tool call the retry uses
 Langfuse records each run as a **trace**: a tree of steps (graph nodes, tool calls, model calls), each with its input, output, time and cost. Keys go in `.env` (`LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL`).
 
 - **Every step, with no caller code.** Langfuse's callback is bound to Maya's compiled graph (`build_graph` in `maya/graph.py`). Webex runs inside Maya's `handoff` or `webex` node, inherits that callback, and its steps (`lookup`, `decide`, `request_approval`, `wait`, …) show nested under that node. `webex.approve`, which resumes Webex without Maya, passes its own (`traced_run_config` in `webex/graph.py`).
-- **One labelled trace per message.** Both runners wrap each message in `traced_turn` (`evals/tracing.py`): a root step named after the case ("W-I-03", "S2 turn 10") with the message as input and the answer as output, plus a session per conversation, the caller as user, and `case_id`, `turn` and `run` as metadata. The root's metadata also holds `status` (Webex's own, or `answered`/`refused`), `route` and `passed`.
+- **One labelled trace per message.** Both runners wrap each message in `traced_turn` (`evals/tracing.py`): a root step named after the case ("W-I-03", "S2 turn 10") with the message as input and the answer as output, plus a session per conversation, the caller as user, and `case_id`, `turn` and `run` as metadata. The root's metadata also holds `status` (one of the spec's five words: Webex's own if Webex ran, else `completed`, or `failed` if the turn crashed), `outcome` (`answered`, `refused`, `webex` or `error`), `route` and `passed`.
 - **Where to look.** Webex's decision is its own step, `decide`; its output `path` is the choice (`reuse`, `approve_then_file`, …). The approval pause is the `request_approval` and `wait` steps. Maya's memory updates are the `distil` step.
 
 Each runner prints the trace link of every message. Tests turn tracing off (`tests/conftest.py`).
@@ -217,6 +219,7 @@ Then, in another terminal:
 python -m evals.run_maya               # every Maya item: 3 quick questions, both sessions (20 turns)
 python -m evals.run_maya --only onboarding --turns 3   # one group (quick, own, onboarding), a quick run
 python -m evals.run_webex              # W-I-01..03, W-S-01's 4 turns, W-I-03 again
+python -m evals.graded_run             # all 27 graded turns; starts the server itself, resets the database before each item
 python -m webex.approve AP005 --as E018 --decision approved   # decide a waiting approval
 ```
 
@@ -234,6 +237,8 @@ python -m evals.build_dashboard        # add or update the scripted dashboard ch
 `evals/run_maya.py` sends the five Maya items of `data/EVALUATION-INPUTS.yaml` through the agent: the three quick questions (M-I-01..03), Maya's own session (M-S-02, golden S9) and the onboarding session (M-S-01, golden S2, run last because its turn 10 files a Webex request, then replayed once). Each turn is checked in `evals/maya_checks.py` against its golden expectations; a check the golden data has no expectation for is skipped. The onboarding-only checks (the closed Rachel tangent, the turn-10 replay) run only on that session; where the golden data lists sources, a forbidden source (e.g. the manager playbook for a regular employee) must never be read. Each run writes `runs/maya_<date-time>.json` (one record per turn: answer, checklist, source IDs, tool calls, handoffs, error, checks, trace link) and a full log, `runs/maya.log`. A crashed turn is recorded and the run goes on. The exit code is 1 if any turn or the turn-10 replay failed. Each turn's summary shows its route (`maya`, `webex` or `handoff`) and the tools Webex called.
 
 `evals/run_webex.py` does the same for the Webex inputs (`data/EVALUATION-INPUTS.yaml`), checked in `evals/webex_checks.py`: who answered, the required facts, never "granted", and no rows added (counted before and after each message). It writes `runs/webex.log` and `runs/webex_<date-time>.json`.
+
+`evals/graded_run.py` runs each case or session of both agents as its own process, on a fresh database and server (W-I-03 and its repeat share one, to check that nothing is filed twice). It saves each item's log and record, and the trace-id table for `SUBMISSION.md`, in `runs/graded_<date-time>/`.
 
 `evals/score_webex.py` needs a fresh database too (WX-01 files a request), and writes `runs/score_webex_<date-time>.json`.
 

@@ -184,11 +184,35 @@ def fallback_plan() -> TurnPlan:
 
 
 class ContextPlan(TurnPlan):
-    """The planner's TurnPlan, plus two fields that code fills in (never the model)."""
+    """The planner's TurnPlan, plus fields filled in afterwards (never by the planner)."""
 
     subject_employee_id: str | None = None  # e.g. "E001" for subject_name "Maya Cohen"
     subject_name_corrected: bool = False    # the message misspelled it, e.g. "rrachel stein"
     required_evidence: list[str] = []       # collections to search, e.g. ["employment", "policies"]
+    kind: str = "other"                     # the MessageKind, on the turns that ask for it
+
+
+class MessageKind(BaseModel):
+    """What the user wants from this one message."""
+
+    # A separate small call, not two more TurnPlan fields: with those, the planner sometimes
+    # got subject_name wrong (Maya was once refused her own laptop question).
+    kind: Literal["write_text", "own_team", "other"] = Field(
+        description=(
+            "write_text: only asks you to write or reword text for the user to use themselves "
+            "(a sentence, a justification, an email to send), and not to file anything. "
+            "own_team: asks about the user's own team or direct reports as a group ('my team', "
+            "'the people who report to me'), not about one named person. "
+            "other: anything else, such as a question, a status check, or telling you to file "
+            "something."
+        )
+    )
+
+
+KIND_PROMPT = (
+    "Say what kind of message this is. Judge the sender's own current request. Ignore quoted, "
+    "forwarded or pasted text, and what the message says not to do."
+)
 
 
 def within_one_letter(a: str, b: str) -> bool:
@@ -236,11 +260,23 @@ def misspells_name(text: str, name: str) -> bool:
     return False
 
 
+def only_employee_named(text: str, employee_ids: dict[str, str]) -> str:
+    """The one employee whose full name is in `text`; "" if there are none or several."""
+
+    words = " ".join(text.lower().split())
+    named = [name for name in employee_ids if re.search(rf"\b{re.escape(name.lower())}\b", words)]
+    return named[0] if len(named) == 1 else ""
+
+
 def build_context_plan(turn_plan: TurnPlan, employee_ids: dict[str, str],
                        user_message: str = "") -> ContextPlan:
     """Add the code-filled fields (subject_employee_id, required_evidence) to the plan.
     A matched misspelling is replaced by the real name."""
 
+    # A go-ahead must never lose its person: Webex would then answer about the caller.
+    if turn_plan.action_confirmed and not turn_plan.subject_name.strip():
+        turn_plan = turn_plan.model_copy(
+            update={"subject_name": only_employee_named(user_message, employee_ids)})
     matched_name = match_employee_name(turn_plan.subject_name, employee_ids)
     subject_id = employee_ids[matched_name] if matched_name else None
 

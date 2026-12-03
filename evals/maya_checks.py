@@ -3,7 +3,7 @@ Each check returns (label, passed) pairs; a check with no golden expectation is 
 
 import re
 
-from maya.loadout import DOCUMENT_TOOLS, MAYA_READ_TOOLS
+from maya.loadout import DOCUMENT_TOOLS, MAYA_READ_TOOLS, TEAM_TOOL
 from maya.ports import FakeWebexPort
 
 
@@ -71,9 +71,10 @@ def check_turn(turn: dict, result: dict, tool_calls: list, answer: str) -> list[
     looked_up = bool(called) or by_evidence
     checks.append(("lookup done" if wants_tools else "no lookup", looked_up == wants_tools))
 
-    # Maya loads only its five read tools, so a loadout can never hold anything else.
+    # Maya loads only read tools (five, plus the managers' team tool), so a loadout can
+    # never hold anything else.
     loadout = result["loadout"]
-    checks.append(("only read tools loaded", set(loadout) <= set(MAYA_READ_TOOLS)))
+    checks.append(("only read tools loaded", set(loadout) <= {*MAYA_READ_TOOLS, TEAM_TOOL}))
 
     missing = [
         name for name in turn.get("expected_tools", [])

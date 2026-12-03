@@ -2,6 +2,7 @@
 The DB is a file (runs/novaops.db), so writes survive restarts; server.reset_db resets it."""
 
 import functools
+import json
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -79,6 +80,46 @@ def check_software_subscription(software: str) -> list[dict]:
         sub["over_limit"] = sub["active_seats"] >= sub["seat_limit"]
         results.append(sub)
     return results
+
+
+def list_team_software_access(manager_id: str, software: str) -> dict:
+    """What the records say about a manager's direct reports and one system.
+    No table links a person to a seat, so it says that outright: being allowed isn't having one."""
+    conn = _conn()
+    system = conn.execute(
+        "SELECT system_id, system_name FROM systems "
+        "WHERE lower(system_name) LIKE lower(?) ORDER BY system_name LIMIT 1",
+        (f"%{software}%",),
+    ).fetchone()
+    if system is None:
+        raise ValueError(f"No system matching {software!r}.")
+
+    team = []
+    for person in conn.execute(
+        "SELECT employee_id, full_name, role, systems_allowed_by_role FROM employees "
+        "WHERE manager_id = ? ORDER BY full_name", (manager_id,),
+    ).fetchall():
+        of_person = (person["employee_id"], system["system_id"])
+        requests = conn.execute(
+            "SELECT request_id, status, decision_reason FROM access_requests "
+            "WHERE employee_id = ? AND system_id = ? ORDER BY request_id", of_person).fetchall()
+        tasks = conn.execute(
+            "SELECT task_id, description, status FROM onboarding_tasks "
+            "WHERE employee_id = ? AND related_system_id = ? ORDER BY task_id", of_person).fetchall()
+        team.append({
+            "employee_id": person["employee_id"], "full_name": person["full_name"],
+            "role": person["role"],
+            "allowed_by_role": system["system_name"] in json.loads(person["systems_allowed_by_role"]),
+            "has_seat": "not recorded",
+            "access_requests": [dict(row) for row in requests],
+            "onboarding_tasks": [dict(row) for row in tasks],
+        })
+    return {
+        "system_name": system["system_name"],
+        "seat_holders": "Not recorded: the database counts seats but doesn't link them to people.",
+        "subscription": check_software_subscription(system["system_name"]),
+        "team": team,
+    }
 
 
 def list_onboarding_tasks(employee_id: str) -> list[dict]:

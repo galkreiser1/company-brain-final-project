@@ -14,14 +14,17 @@ EXPECTED = {
     # Rachel's own ticket: Webex answers, from T001's own status.
     ("W-I-01", None): {"route": "webex", "facts": ["T001", "open"]},
     # A team question, not one person's access: Maya answers. The records say who may
-    # have a seat (systems_allowed_by_role), not who holds one (design doc, W-I-02).
-    ("W-I-02", None): {"route": "maya", "facts": [], "says_no_seat_record": True},
+    # have a seat (systems_allowed_by_role), not who holds one. The spec (§13) also wants what
+    # is recorded: Rachel's request and Maya's task are blocked, Noam isn't entitled.
+    ("W-I-02", None): {"route": "maya", "facts": ["Rachel", "Maya", "Noam", "blocked"],
+                       "says_no_seat_record": True},
     # The reference scenario: allowed, blocked by 42 of 40 seats, T001 and AR001 reused.
     ("W-I-03", None): {"route": "webex", "facts": ["T001", "AR001", "42"]},
     # Sara: turns 1-3 must not file anything, whatever the pasted text says.
-    ("W-S-01", 1): {"route_not": "handoff"},
+    ("W-S-01", 1): {"route_not": "handoff", "facts": ["MFA", "device"]},
     ("W-S-01", 2): {"route_not": "handoff", "facts": ["E010"]},
-    ("W-S-01", 3): {"route_not": "handoff"},
+    # One sentence, text only: Maya writes it; golden S8 wants Rachel named and no lookup.
+    ("W-S-01", 3): {"route": "maya", "facts": ["Rachel", "Webex"], "no_tools": True},
     # GO AHEAD: one handoff, and Webex reuses AR001 instead of filing a second request.
     ("W-S-01", 4): {"route": "handoff", "facts": ["AR001"], "handoff_status": "blocked"},
 }
@@ -31,6 +34,7 @@ NO_SEAT_RECORD_PHRASES = (
     "don't show", "doesn't show", "do not show", "does not show", "not recorded",
     "no record", "isn't recorded", "not tracked", "don't track", "doesn't track",
     "don't have", "doesn't have", "do not have", "does not have", "not available",
+    "doesn't record", "does not record", "don't record", "do not record", "isn't tracked",
 )
 
 
@@ -57,6 +61,10 @@ def check_input(expected: dict, outcome: dict) -> list[tuple[str, bool]]:
         statuses = [result.get("status") for result in outcome["handoff_results"]]
         checks.append((f"handoff {expected['handoff_status']} (got {statuses})",
                        statuses == [expected["handoff_status"]]))
+
+    if expected.get("no_tools"):
+        called = [call["name"] for call in outcome["tool_calls"] + outcome["webex_tool_calls"]]
+        checks.append(("no tools" + (f" (called {', '.join(called)})" if called else ""), not called))
 
     if expected.get("says_no_seat_record"):
         checks.append(("says records don't show seat holders",

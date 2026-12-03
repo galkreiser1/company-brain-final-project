@@ -159,6 +159,23 @@ def create_access_request(
     )
 
 
+# --- Maya's team tool (new in this repo) ----------------------------------------
+
+@mcp.tool()
+def list_team_software_access(manager_id: str, software: str) -> dict:
+    """For a manager's direct reports: who is allowed one software by role, and their
+    access requests and onboarding tasks for it.
+
+    Who holds a seat is NOT recorded anywhere; the result says so. Being allowed by role
+    doesn't mean having a seat.
+
+    Args:
+        manager_id: The manager's employee id, e.g. 'E018'.
+        software: The software name, e.g. 'Webex'.
+    """
+    return db.list_team_software_access(manager_id, software)
+
+
 # --- Webex tools (new in this repo) ---------------------------------------------
 
 @mcp.tool()
