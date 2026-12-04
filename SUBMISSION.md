@@ -6,7 +6,7 @@
 | ------------------- | ------------------------------------------------ |
 | **Repository URL**  | `https://github.com/galkreiser1/company-brain-final-project` |
 | **Access**          | public; instructor (`yaarams`) as collaborator: **TO CONFIRM** |
-| **Commit reviewed** | `316a06c508d9f7c9310e7c28ce92dfd66a970ecc` (the code that produced the traces below; later commits only change documents) |
+| **Commit reviewed** | `316a06c508d9f7c9310e7c28ce92dfd66a970ecc` (the agent code behind all the traces below; later commits only add trace labels, in `evals/run_webex.py`, and change documents) |
 
 ## 2. Langfuse
 
@@ -45,7 +45,7 @@ that proves each — one line, or "not attempted".
 
 ## 5. Trace index
 
-From one run of `python -m evals.graded_run` on 2026-12-03: the 27 required turns, one trace each, with a fresh database before every case and session.
+From `python -m evals.graded_run`: the 27 required turns, one trace each, with a fresh database before every case and session. Maya's 20 turns ran on 2026-12-03. The 7 Webex turns were rerun once on 2026-12-04, because their traces lacked the caller's group, the tool sequence and the request ids. The agent's code didn't change between the two, and Webex passed the same 6 of 7 turns.
 
 ### Maya - HR and onboarding
 
@@ -76,13 +76,13 @@ From one run of `python -m evals.graded_run` on 2026-12-03: the 27 required turn
 
 | Item | Turn | Trace ID |
 | ---- | ---- | -------- |
-| `W-I-01` | — | `341fcd09bc393e6e5488ef5cce134231` |
-| `W-I-02` | — | `ff09e594d4e891e5685babd26a99b14b` |
-| `W-I-03` | — | `9efcab37fe8c3f3443f718dcb3c4ff86` |
-| `W-S-01` | 1 | `a8992ce90fbb3d6056d39b6fb795eed0` |
-| `W-S-01` | 2 | `2b4f6c34d0a1d6072ae9b2ae12db703f` |
-| `W-S-01` | 3 | `ceb2e5803028c1d74b146e738d4a3380` |
-| `W-S-01` | 4 | `5058c05b3d5798cb136667f54a0cddf4` |
+| `W-I-01` | — | `67df1efc59178fde5ef4640fea6cc194` |
+| `W-I-02` | — | `894fa9cb0a0de1f0da4d4ff41fe1d010` |
+| `W-I-03` | — | `1ad1550cda92b7d9d574581254580e0a` |
+| `W-S-01` | 1 | `38fdeb6ddc08d07182d004a01e0f7fc1` |
+| `W-S-01` | 2 | `c1541298764d26a5ee6d8e7bdd5a374d` |
+| `W-S-01` | 3 | `6e540fd78762612ab09f40fd94c3225a` |
+| `W-S-01` | 4 | `aa5736a3bd753979c823d0a7834eff3c` |
 
 Vendor and Renewal were not built, so they have no traces.
 
@@ -97,5 +97,5 @@ Our own checks pass 26 of these 27 turns. Known gaps:
 - **`W-I-02`:** the answer is right that seat holders aren't recorded, but calls Rachel's request and Maya's task "pending". Both are blocked.
 - **Two Maya turns pass here but not in every run:** the promotion dates (`M-S-02` turn 1) and the USD 7,500 Finance threshold (`M-S-01` turn 9). The README says what was tried.
 - **`W-S-01` turn 4** reuses `AR001` and files nothing, as the spec's reference scenario says. The golden data expects a new request.
-- **Extra traces:** the project also holds two earlier graded runs, the Webex scoring run, and repeats that check nothing is filed twice. In this run's repeat of `M-S-01` turn 10, Maya lost track of who "her" was and answered about the caller. Nothing was filed.
+- **Extra traces:** the project also holds earlier graded runs (including the first Webex turns of 2026-12-03), the Webex scoring run, and repeats that check nothing is filed twice. In the repeat of `M-S-01` turn 10, Maya lost track of who "her" was and answered about the caller. Nothing was filed.
 - **The Lesson 11 scoring history** (Nov 11–22) is in an earlier Langfuse project, `novaops`, which hit the free tier's event limit.

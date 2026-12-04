@@ -63,15 +63,23 @@ def count_rows() -> dict[str, int]:
 async def run_case(graph, webex: RecordingWebexPort, case: dict) -> dict:
     """Send one message inside its own trace, then collect what happened and check it."""
 
+    caller_group = GROUP_IDS[case["caller"]["group"]]
     with traced_turn(
         case_name(case), case["message"], conversation=case["thread_id"],
         user_id=case["caller"]["employee_id"], tags=["webex-runner", case["id"]],
-        metadata={"case_id": case["id"], "turn": str(case["turn"] or 1)},
+        metadata={"case_id": case["id"], "turn": str(case["turn"] or 1),
+                  "caller_group": caller_group},
     ) as root:
         outcome = await run_and_check(graph, webex, case)
         # The trace's output is the answer; the metadata is what a reviewer reads first.
         outcome["trace_url"] = finish_turn(root, outcome["answer"], {
-            "status": outcome["status"], "outcome": outcome["outcome"], "route": outcome["route"],
+            "status": outcome["status"], "outcome": outcome["outcome"],
+            "caller_group": caller_group, "route": outcome["route"], "intent": outcome["intent"],
+            # The scope: the tools Maya could use this turn, then every tool called.
+            "loadout": outcome["loadout"],
+            "tool_sequence": [call["name"] for call in outcome["tool_calls"]
+                              + outcome["webex_tool_calls"]],
+            "request_ids": outcome["request_ids"],
             "passed": passed(outcome), "rows_added": outcome["rows_added"],
         })
     return outcome
@@ -99,6 +107,8 @@ async def run_and_check(graph, webex: RecordingWebexPort, case: dict) -> dict:
     outcome = {
         "answer": answer,
         "intent": result["plan"]["current_intent"],
+        "loadout": result.get("loadout") or [],
+        "request_ids": [r.request_id for r in webex.results[first_result:] if r.request_id],
         "route": turn_route(answer == REFUSAL, len(webex.questions) > first_question,
                             handoff_results),
         "citations": sorted({c.get("record_id") or c.get("chunk_id") or c.get("source")
