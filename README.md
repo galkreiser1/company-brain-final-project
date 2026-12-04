@@ -1,5 +1,9 @@
 # Company Brain (NovaOps final project)
 
+**What's built:** Maya (HR and onboarding) and Webex (IT access), with Langfuse tracing and scoring. Vendor and Renewal, and the optional Lesson 12, 13 and 14 stages, were not done. The trace ids are in `SUBMISSION.md`. For a two-page overview, with the architecture diagram and the main choices, read `docs/solution-overview.pdf`.
+
+**Stack:** Python, LangGraph, Amazon Bedrock (Nova 2 Lite and Nova Pro), OpenSearch Serverless for document search, SQLite for the business data, an MCP tool server, and Langfuse.
+
 ## Baseline (homework Milestone 1)
 
 Lesson 10's finished agent (stage 3) on the 12-turn S2 conversation, compared with stage 0, from `python evals/compare.py --session S2 --stages 00,03` on 2026-10-24 (11:45).
@@ -131,7 +135,7 @@ Proof of the durable behaviour (unit tests in `tests/test_webex_steps.py`, no se
 `python -m evals.run_maya` sends the five Maya items of `data/EVALUATION-INPUTS.yaml` (20 turns) through the agent and checks each turn against `data/GOLDEN-DATASETS.json` (`evals/maya_checks.py`).
 
 - **Binding fields fail the turn; illustrative ones only warn.** The golden file's own notes split its fields: required facts, forbidden facts, forbidden tools, forbidden and expected sources, and whether a lookup was needed are binding; the topic label, tool names and tool arguments describe the course's reference build and are expected to differ. A missed illustrative field prints as a warning (⚠) and is counted in the run record, but doesn't fail the turn. Our own checks (citations, never "granted", the closed tangent, the turn-10 replay) also fail the turn. Test: `tests/test_maya_checks.py` pins which fields can never become warnings.
-- **Results** (runs vary, so each group was run several times): on 2026-11-22, the onboarding session passed 36 of 36 turns over 3 runs (fresh database each), the quick questions 6 of 6, and Maya's own session 8 of 10 (both misses are the promotion dates below). Before the fixes listed in this README, a full run passed 13-14 of 20.
+- **Results** (runs vary, so each group was run several times): on 2026-11-22, the onboarding session passed 36 of 36 turns over 3 runs (fresh database each), the quick questions 6 of 6, and Maya's own session 8 of 10 (both misses are the promotion dates below). Before the fixes listed in this README, a full run passed 13-14 of 20. On 2026-12-03, the graded run passed 20 of 20, and the other full runs that day passed 16 to 19: most misses were the two limitations below, which come and go.
 - **Known limitation: promotion cycle dates** (Maya's own session, turn 1). Search always finds and cites `handbook/making-a-career.md#3`, which has the dates; the answer includes them in about 1 of 3 runs. Prompt fixes were tried (a longer sentence limit, a "say when it happens" rule, a planner field listing what to cover) and none clearly helped, so they were reverted. A code check that forces a rewrite would fix this one turn but was left out as over-fitting to the golden keywords.
 - **Known limitation: the USD 7,500 Finance threshold** (onboarding session, turn 9). Search now puts `internal_memos/saas_renewal_freeze_q3.md#0` among the sources every time, usually first, yet the answer often repeats the user's turn-1 wording ("the freeze applies to any cost") instead of the memo's threshold; it passed between 1 and 5 of 5 runs across batches. The prompt already tells Maya that a document's exact rule wins over the user's words (`IMPORTANT_POINTERS` and `render_plan` in `maya/planning.py`). Like the promotion dates, the answer step drops a precise fact that is in its context.
 
